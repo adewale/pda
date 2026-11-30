@@ -21,7 +21,7 @@ export type EntitlementState =
 const KEY_PLACEHOLDER: Readonly<Record<KeyProvider, string>> = {
   anthropic: "sk-ant-…",
   openai: "sk-…",
-  google: "AIza…"
+  google: "AQ.…"
 };
 
 /** The entitlement, refreshed on demand. One per page; Settings and the banner share it. */

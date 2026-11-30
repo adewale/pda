@@ -71,7 +71,7 @@ const KEY_PATTERNS: readonly (readonly [RegExp, Shown])[] = [
   [/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}/, ours("a GitHub token")],
   [/\bxox[abpors]-[A-Za-z0-9-]{10,}/, ours("a Slack token")],
   [/\bAKIA[0-9A-Z]{16}\b/, ours("an AWS key")],
-  [/\bAIza[0-9A-Za-z_-]{30,}/, ours("a Google API key")],
+  [/\bAIza[0-9A-Za-z_-]{30,}|\bAQ\.[0-9A-Za-z_.-]{20,}/, ours("a Google API key")],
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/, ours("a token (a JWT)")],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, ours("a private key")],
   [/\b(?:bearer|basic)\s+[A-Za-z0-9._~+/-]{12,}=*/i, ours("an Authorization header's credentials")],

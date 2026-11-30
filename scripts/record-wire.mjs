@@ -67,7 +67,7 @@ for (const vendor of VENDORS) {
   } catch (error) {
     failed = true;
     // The vendor's words, not the key: pi-ai redacts nothing here, so only the message's first line, with anything key-like cut.
-    const text = (error instanceof Error ? error.message : String(error)).split("\n")[0].replace(/\b(sk-|AIza)[A-Za-z0-9_*.-]{6,}/g, "[key]");
+    const text = (error instanceof Error ? error.message : String(error)).split("\n")[0].replace(/\b(sk-|AIza|AQ\.)[A-Za-z0-9_*.-]{6,}/g, "[key]");
     process.stderr.write(`${vendor.wire}: not recorded: ${text}\n`);
   } finally {
     globalThis.fetch = realFetch;

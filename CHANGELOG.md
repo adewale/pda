@@ -5,6 +5,7 @@ Release notes and upgrade instructions for PDA. Entries are newest first, inspir
 ## Unreleased
 
 **Fixed:**
+- A Gemini key from Google AI Studio was refused before it reached Google: AI Studio has made every new key as an auth key starting `AQ.` since 28 May 2026, and the format check accepted only `AIza`. Both are accepted now, and both are redacted from logs, transcripts and memory ([decision 58](docs/decisions.md#58-gemini-as-a-third-own-key-vendor)).
 - Every demo-lane call failed after `85a1d28` was deployed: AI Gateway's `env.AI.run`, which `agents` 0.34.1 uses for a model named from the gateway's catalog, refused pi-ai's effort messages ([decision 59](docs/decisions.md#59-the-demo-model-by-pis-name-through-ai-gateways-passthrough)). The demo model now comes from pi-ai's own catalog and goes through the gateway's passthrough to Anthropic, with the request the own-key lane sends.
 
 **Upgrading:** `DEMO_MODEL_ID` is now named as pi-ai's catalogs name it, `<provider>/<model id>`: `anthropic/claude-sonnet-5-5`, not `anthropic/claude-sonnet-5.5`. A deployment that overrides it in `deployment.local.json` must rename it; the deploy check refuses the old spelling.

@@ -588,6 +588,8 @@ describe("memory", () => {
       "My Anthropic key is sk-ant-api03-abcdefghijklmnopqrstuvwx",
       "OpenAI sk-proj-0123456789abcdefABCDEF",
       "github token ghp_0123456789abcdefghijABCDEFGHIJ",
+      "Gemini key AIzaSyD0123456789abcdefghijklmnopqrstu",
+      "my Gemini key: AQ.Ab8RN6Lx0123456789abcd",
       "my password is hunter2",
       "Bank PIN: 4821",
       "the verification code was 482913",
@@ -600,6 +602,7 @@ describe("memory", () => {
       "blob QWxhZGRpbjpvcGVuIHNlc2FtZQ0123456789abcdef",
       "hash 5d41402abc4b2a76b9719d911017c592aa"
     ];
+    expect(secretProblem("my Gemini key: AQ.Ab8RN6Lx0123456789abcd")).toBe("It looks like a Google API key");
     for (const text of secrets) {
       const result = await stub.generalTool("remember", { text, source: "agent" });
       expect(result.isError, text).toBe(true);

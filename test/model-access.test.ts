@@ -11,6 +11,7 @@ import { demoCatalogModel, gatewayDemoLane, modelErrorCode, nativeProviders, ref
 import { calculateCost } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { message } from "../src/log";
+import { KEY_PROVIDERS, type KeyProvider } from "../src/config";
 import { isKeyRefused, keyContext, keyFormatProblem, NO_AMBIENT_AUTH, redactKeys, workspaceProblem } from "../src/model-keys";
 import { Sealer } from "../src/poppy/store";
 import { agentNameFor, type Identity } from "../src/session";
@@ -233,9 +234,42 @@ describe("Google's key refusals", () => {
 });
 
 describe("key format and redaction", () => {
-  it("validates Gemini key prefixes, articles and workspace rejection, and scrubs AIza tokens from transcripts and logs", () => {
+  it("holds every provider's key format to its own prefixes, and redacts every kind of key, whichever provider is added", () => {
+    // One example of each kind of key, by provider; each passes its own provider's check.
+    const examples: Record<KeyProvider, readonly string[]> = {
+      anthropic: ["sk-ant-api03-0123456789abcdef"],
+      openai: ["sk-proj-0123456789abcdef", "sk-0123456789abcdefghij"],
+      google: ["AQ.Ab8RN6Lx0123456789abcdef", "AIzaSyA1234567890abcdef"]
+    };
+    const rule: Record<KeyProvider, string> = {
+      anthropic: "Anthropic API keys start with sk-ant-.",
+      openai: "OpenAI API keys start with sk-.",
+      google: "Gemini API keys start with AQ. or AIza."
+    };
+    for (const provider of KEY_PROVIDERS) {
+      for (const key of examples[provider]) expect(keyFormatProblem(provider, key), `${provider} ${key}`).toBeNull();
+      for (const other of KEY_PROVIDERS) {
+        if (other === provider) continue;
+        for (const key of examples[other]) {
+          // OpenAI's `sk-` also begins Anthropic's keys, as before; every other cross-paste is refused with the provider's rule.
+          if (provider === "openai" && other === "anthropic") continue;
+          expect(keyFormatProblem(provider, key), `${provider} given ${other}'s ${key}`).toBe(rule[provider]);
+        }
+      }
+    }
+    for (const key of Object.values(examples).flat()) {
+      // Keys may hold dots (`AQ.…`), so a full stop straight after one is taken with it, for every provider.
+      expect(redactKeys(`upstream said ${key} today`), key).toBe("upstream said [key] today");
+      expect(String(message(`upstream said ${key}`)), key).toBe("upstream said [secret]");
+    }
+  });
+
+  it("validates Gemini key prefixes, articles and workspace rejection, and scrubs Gemini keys of both kinds from transcripts and logs", () => {
     expect(keyFormatProblem("google", "AIzaSyA1234567890abcdef")).toBeNull();
-    expect(keyFormatProblem("google", "sk-test-0123456789abcdef")).toBe("Gemini API keys start with AIza.");
+    // An auth key, as Google AI Studio has made every new key since 28 May 2026.
+    expect(keyFormatProblem("google", "AQ.Ab8RN6Lx0123456789abcdef")).toBeNull();
+    expect(keyFormatProblem("google", "sk-test-0123456789abcdef")).toBe("Gemini API keys start with AQ. or AIza.");
+    expect(keyFormatProblem("anthropic", "AQ.Ab8RN6Lx0123456789abcdef")).toBe("Anthropic API keys start with sk-ant-.");
     expect(keyFormatProblem("google", "short")).toBe("That doesn't look like a Gemini API key.");
     expect(keyFormatProblem("anthropic", "short")).toBe("That doesn't look like an Anthropic API key.");
     expect(keyFormatProblem("openai", "short")).toBe("That doesn't look like an OpenAI API key.");
@@ -246,6 +280,10 @@ describe("key format and redaction", () => {
     expect(redactKeys(`Error for ${fullGemini} and ${shortGemini}`)).toBe("Error for [key] and [key]");
     expect(redactKeys(`Exact ${fullGemini}`, fullGemini)).toBe("Exact [key]");
     expect(String(message(`Upstream echoed ${shortGemini} and ${fullGemini}`))).toBe("Upstream echoed [secret] and [secret]");
+    const authKey = "AQ.Ab8RN6Lx0123456789abcdef_ghijkl-mnop";
+    const shortAuthKey = "AQ.Ab8RN6L";
+    expect(redactKeys(`Error for ${authKey} and ${shortAuthKey}`)).toBe("Error for [key] and [key]");
+    expect(String(message(`Upstream echoed ${shortAuthKey} and ${authKey}`))).toBe("Upstream echoed [secret] and [secret]");
 
     expect(
       modelErrorCode({
