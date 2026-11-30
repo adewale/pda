@@ -11,6 +11,7 @@ import { demoCatalogModel, gatewayDemoLane, modelErrorCode, nativeProviders, ref
 import { calculateCost } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { message } from "../src/log";
+import { KEY_PROVIDERS, type KeyProvider } from "../src/config";
 import { isKeyRefused, keyContext, keyFormatProblem, NO_AMBIENT_AUTH, redactKeys, workspaceProblem } from "../src/model-keys";
 import { Sealer } from "../src/poppy/store";
 import { agentNameFor, type Identity } from "../src/session";
@@ -233,6 +234,36 @@ describe("Google's key refusals", () => {
 });
 
 describe("key format and redaction", () => {
+  it("holds every provider's key format to its own prefixes, and redacts every kind of key, whichever provider is added", () => {
+    // One example of each kind of key, by provider; each passes its own provider's check.
+    const examples: Record<KeyProvider, readonly string[]> = {
+      anthropic: ["sk-ant-api03-0123456789abcdef"],
+      openai: ["sk-proj-0123456789abcdef", "sk-0123456789abcdefghij"],
+      google: ["AQ.Ab8RN6Lx0123456789abcdef", "AIzaSyA1234567890abcdef"]
+    };
+    const rule: Record<KeyProvider, string> = {
+      anthropic: "Anthropic API keys start with sk-ant-.",
+      openai: "OpenAI API keys start with sk-.",
+      google: "Gemini API keys start with AQ. or AIza."
+    };
+    for (const provider of KEY_PROVIDERS) {
+      for (const key of examples[provider]) expect(keyFormatProblem(provider, key), `${provider} ${key}`).toBeNull();
+      for (const other of KEY_PROVIDERS) {
+        if (other === provider) continue;
+        for (const key of examples[other]) {
+          // OpenAI's `sk-` also begins Anthropic's keys, as before; every other cross-paste is refused with the provider's rule.
+          if (provider === "openai" && other === "anthropic") continue;
+          expect(keyFormatProblem(provider, key), `${provider} given ${other}'s ${key}`).toBe(rule[provider]);
+        }
+      }
+    }
+    for (const key of Object.values(examples).flat()) {
+      // Keys may hold dots (`AQ.…`), so a full stop straight after one is taken with it, for every provider.
+      expect(redactKeys(`upstream said ${key} today`), key).toBe("upstream said [key] today");
+      expect(String(message(`upstream said ${key}`)), key).toBe("upstream said [secret]");
+    }
+  });
+
   it("validates Gemini key prefixes, articles and workspace rejection, and scrubs Gemini keys of both kinds from transcripts and logs", () => {
     expect(keyFormatProblem("google", "AIzaSyA1234567890abcdef")).toBeNull();
     // An auth key, as Google AI Studio has made every new key since 28 May 2026.
