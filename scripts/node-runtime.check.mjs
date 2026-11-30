@@ -29,11 +29,11 @@ test("the committed models resolve in the catalogs this install ships, and a ren
   const { modelCatalogProblems } = await import("../src/model-catalog.ts");
   const vars = Object.fromEntries(["DEMO_GATEWAY_ID", "DEMO_MODEL_ID", "ANTHROPIC_MODEL_ID", "OPENAI_MODEL_ID", "THINKING_LEVEL"].map((name) => [name, committed(name)]));
   assert.deepEqual(modelCatalogProblems(vars), []);
-  // The spelling AI Gateway's catalog stopped answering to, as pi 1.3 and agents 0.28 accepted it.
-  const dashed = modelCatalogProblems({ ...vars, DEMO_MODEL_ID: "anthropic/claude-sonnet-5-5" });
-  assert.equal(dashed.length, 1, dashed.join("\n"));
-  assert.match(dashed[0], /^DEMO_MODEL_ID: expected a model in AI Gateway's catalog/);
-  assert.match(dashed[0], /claude-sonnet-5\.5/);
+  // AI Gateway's catalog spelling, which 85a1d28 deployed: the demo model is named as pi-ai's own catalog names it.
+  const gatewaySpelling = modelCatalogProblems({ ...vars, DEMO_MODEL_ID: "anthropic/claude-sonnet-5.5" });
+  assert.equal(gatewaySpelling.length, 1, gatewaySpelling.join("\n"));
+  assert.match(gatewaySpelling[0], /^DEMO_MODEL_ID: expected <provider>\/<model id>, a model in pi-ai's anthropic or openai catalog/);
+  assert.match(gatewaySpelling[0], /claude-sonnet-5\.5/);
   const ownKey = modelCatalogProblems({ ...vars, OPENAI_MODEL_ID: "gpt-retired" });
   assert.equal(ownKey.length, 1, ownKey.join("\n"));
   assert.match(ownKey[0], /^OPENAI_MODEL_ID: expected a model in pi-ai's openai catalog, got "gpt-retired"/);

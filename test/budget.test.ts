@@ -6,6 +6,7 @@ import { demoCatalogModel, gatewayDemoLane, ModelAccess, routerProvider } from "
 import { ModelKeys } from "../src/model-keys";
 import { Sealer } from "../src/poppy/store";
 import type { StorageProbe } from "./worker";
+import { fakeGateway, type GatewayRequest } from "./fake-gateway";
 
 const testEnv = env as Env;
 const probes = (env as unknown as { STORAGE_PROBE: DurableObjectNamespace<StorageProbe> }).STORAGE_PROBE;
@@ -17,12 +18,9 @@ describe("durable model admission and accounting", () => {
   it("preserves caller output settings on the gateway wire without a fleet output policy", async () => {
     const namespace = `budget-test-${crypto.randomUUID()}`;
     await runInDurableObject(probes.get(probes.newUniqueId()), async (_, state) => {
-      const requests: Array<{ query: { max_tokens: number } }> = [];
-      // `agents` runs a gateway model through the binding: the model, the vendor's body, the gateway as an option.
-      const binding = { run: async (_model: string, query: { max_tokens: number }) => {
-        requests.push({ query });
-        return Response.json({ type: "error", error: { type: "rate_limit_error", message: "synthetic rate limit" } }, { status: 429 });
-      } } as unknown as Ai;
+      const requests: GatewayRequest[] = [];
+      // The demo lane's request passes through the gateway to Anthropic, which refuses it.
+      const binding = fakeGateway({ requests, answer: () => Response.json({ type: "error", error: { type: "rate_limit_error", message: "synthetic rate limit" } }, { status: 429 }) });
       const access = new ModelAccess({
         env: testEnv,
         keys: new ModelKeys(state.storage.sql, () => new Sealer(testEnv), state.id.toString()), ledger: new Ledger(state.storage.sql),
@@ -36,7 +34,7 @@ describe("durable model admission and accounting", () => {
         { maxTokens: 8192, reasoning: "high", maxRetries: 0 }).result();
       expect(answer.stopReason).toBe("error");
       expect(requests).toHaveLength(1);
-      expect(requests[0].query.max_tokens).toBe(8192);
+      expect(requests[0]!.body.max_tokens).toBe(8192);
     });
   });
 

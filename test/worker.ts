@@ -36,6 +36,7 @@ import { base64url } from "../src/base64url";
 import type { PushFetcher } from "../src/web-push";
 import { CLOCK_HEADER, companyIdFromHost, type MockCompany } from "./mock-company";
 import { workerPorts } from "../src/validator/fetch";
+import { anthropicStream, fakeGateway, type GatewayUsage } from "./fake-gateway";
 
 type TestEnv = Env & { MOCK_COMPANY: DurableObjectNamespace<MockCompany> };
 
@@ -1109,7 +1110,7 @@ export class PersonalAgent extends ProductionAgent {
     const usage = gatewayUsage.get(id);
     if (usage) {
       // Production's lane, priced by pi-ai from the usage the fake gateway reports.
-      const lane = gatewayDemoLane({ ...this.env, AI: fakeGateway(usage) }, route);
+      const lane = gatewayDemoLane({ ...this.env, AI: fakeGateway({ answer: () => anthropicStream("metered answer", usage) }) }, route);
       return { provider: countedProvider(lane.provider, (message) => message), model: lane.model };
     }
     if (!this.#faux) {
@@ -1423,30 +1424,9 @@ const DEMO_NOON = Date.UTC(2026, 9, 11, 12);
 /** How far each agent's demo clock has been moved on, by Durable Object id. */
 const demoOffsets = new Map<string, number>();
 
-/** Tokens the fake AI Gateway reports for each call, as Anthropic's Messages stream does. */
-export type GatewayUsage = { readonly input_tokens: number; readonly output_tokens: number };
+export type { GatewayUsage } from "./fake-gateway";
 /** Agents on production's demo lane through the fake gateway, by Durable Object id. */
 const gatewayUsage = new Map<string, GatewayUsage>();
-
-/**
- * An AI binding that answers every gateway model request with a short
- * streamed Anthropic reply and `usage`, as AI Gateway relays Anthropic's.
- */
-function fakeGateway(usage: GatewayUsage): Ai {
-  const events: Array<[string, unknown]> = [
-    ["message_start", { type: "message_start", message: { id: "msg_gw", type: "message", role: "assistant", content: [], model: "claude-sonnet-5-5", stop_reason: null, stop_sequence: null, usage: { input_tokens: usage.input_tokens, output_tokens: 1 } } }],
-    ["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }],
-    ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "metered answer" } }],
-    ["content_block_stop", { type: "content_block_stop", index: 0 }],
-    ["message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: usage.output_tokens } }],
-    ["message_stop", { type: "message_stop" }]
-  ];
-  const body = events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("");
-  // `agents` sends a gateway model through `env.AI.run` with a `gateway` option.
-  return {
-    run: async () => new Response(body, { headers: { "Content-Type": "text/event-stream" } })
-  } as unknown as Ai;
-}
 
 /** A faux answer priced by the `[cost N]` marker its echo carries. */
 function priced(message: AssistantMessage): AssistantMessage {

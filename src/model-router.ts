@@ -12,15 +12,15 @@ import {
   type StreamOptions,
   type TranscriptContext
 } from "@earendil-works/pi-ai";
-import { createModels } from "@earendil-works/pi-ai/models";
+import { createModels, createProvider } from "@earendil-works/pi-ai/models";
 import { createAI } from "agents/models/pi-ai";
 import { budgetDomain, maySignIn, onDemo, type ListEnv } from "./allowlist";
 import { budgetWindow } from "./compaction";
 import { nextUtcMidnight, utcDay, type BudgetCall, type Ledger, type SharedBudget } from "./budget";
 import { ConfigError, readModelConfig, readDemoCaps, type ConfigEnv, type KeyProvider } from "./config";
-import { demoCatalogModel, nativeProviders, OWN_KEY_SETTING, withVendorCompat } from "./model-catalog";
+import { demoCatalogModel, nativeProviders, OWN_KEY_SETTING } from "./model-catalog";
 
-export { demoCatalogModel, nativeProviders, withVendorCompat } from "./model-catalog";
+export { demoCatalogModel, nativeProviders } from "./model-catalog";
 import {
   ANTHROPIC_WORKSPACE_HEADER,
   isKeyRefused,
@@ -159,11 +159,27 @@ export function modelErrorCode(message: Pick<AssistantMessage, "stopReason" | "e
   return status ? `http_${status}` : "error";
 }
 
-/** The production demo lane: the AI binding, through the demo gateway, tagged with who spent. */
+/**
+ * The production demo lane: pi-ai's own entry for the demo model, sent by the
+ * AI binding through the demo gateway, tagged with who spent. `agents` sends
+ * a model object from a vendor's catalog to AI Gateway's provider-native
+ * path, which passes the vendor's request through as pi-ai built it; a name
+ * from AI Gateway's own catalog would go through `env.AI.run`, which refuses
+ * pi-ai's mid-conversation effort messages (decision 59). The provider takes
+ * the model's own provider id, so the lane's `Models` finds it.
+ */
 export function gatewayDemoLane(env: Env, route: DemoRoute): LaneModel {
   const config = readModelConfig(env);
   const ai = createAI({ binding: env.AI, id: config.demo.gatewayId, metadata: { u: route.u, d: route.d } });
-  return { provider: ai.provider, model: withVendorCompat(ai(config.demo.modelId) as Model<Api>, config.demo.modelId) };
+  const model = ai(demoCatalogModel(env)) as Model<Api>;
+  const provider = createProvider({
+    id: model.provider,
+    name: `${model.provider} through AI Gateway`,
+    auth: { apiKey: { name: "AI Gateway (the gateway holds the key)", resolve: async () => ({ auth: {} }) } },
+    models: [model],
+    api: { stream: ai.stream, streamSimple: ai.streamSimple }
+  });
+  return { provider, model };
 }
 
 

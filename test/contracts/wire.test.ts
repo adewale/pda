@@ -23,8 +23,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeContext, type Api, type AssistantMessage, type Context, type Model, type Provider } from "@earendil-works/pi-ai";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
-import { createAI } from "agents/models/pi-ai";
-import { withVendorCompat } from "../../src/model-catalog";
+import { gatewayDemoLane } from "../../src/model-router";
 import { fakeModels } from "../fake-models";
 import { inventedBy, paths, shapeOf, streamShape } from "./shape";
 
@@ -121,6 +120,16 @@ function conversation(model: Model<Api>): Context {
   };
 }
 
+/** The model settings wrangler.jsonc commits, read as text: these tests run in Node, without the Workers runtime's env. */
+function committedModels(): Record<string, string> {
+  const text = readFileSync(path.join(import.meta.dirname, "../../wrangler.jsonc"), "utf8");
+  return Object.fromEntries(["THINKING_LEVEL", "DEMO_GATEWAY_ID", "DEMO_MODEL_ID", "ANTHROPIC_MODEL_ID", "OPENAI_MODEL_ID"].map((name) => {
+    const found = new RegExp(`"${name}":\\s*"([^"]*)"`).exec(text);
+    if (!found) throw new Error(`wrangler.jsonc names no ${name}`);
+    return [name, found[1]!];
+  }));
+}
+
 /** One own-key turn through pi-ai's provider, against the fake. */
 async function ownKeyTurn(wire: string, provider: Provider, modelId: string, apiKey: string): Promise<Fixture> {
   const model = provider.getModels().find((candidate) => candidate.id === modelId)!;
@@ -152,20 +161,22 @@ describe("the wires the fakes stand in for", () => {
     check(await ownKeyTurn("openai-responses", openaiProvider(), "gpt-6.1-sol", "sk-test-good-contract"));
   });
 
-  it("the AI binding, for the demo lane's gateway model, and nothing else of it", async () => {
-    const calls: Array<{ model: string; input: unknown; options: Record<string, unknown> }> = [];
+  it("the AI binding, for the demo lane's model through the gateway's passthrough, and nothing else of it", async () => {
+    const calls: Array<{ url: string; headers: string[]; body: string }> = [];
     let anthropicStream = "";
-    // Strict: `agents` may call `run` and read `aiGatewayLogId`; touching anything else of the binding fails here, by name.
+    // Strict: `agents` may call `fetch` and read `aiGatewayLogId`; touching anything else of the binding (`run` included) fails here, by name.
     const binding = new Proxy({}, {
       get(_target, name) {
-        if (name === "run") {
-          return async (model: string, input: unknown, options: Record<string, unknown> = {}) => {
-            calls.push({ model, input, options });
-            // The gateway relays Anthropic's own stream; the fake Anthropic answers it.
+        if (name === "fetch") {
+          return async (input: RequestInfo | URL, init?: RequestInit) => {
+            const request = new Request(input, init);
+            const body = await request.text();
+            calls.push({ url: request.url, headers: [...request.headers.keys()].filter((header) => !NOISE.has(header)).sort(), body });
+            // The gateway passes Anthropic's request through and relays its stream; the fake Anthropic answers it.
             const relayed = await fakeModels(new Request("https://api.anthropic.com/v1/messages", {
               method: "POST",
-              headers: { "x-api-key": "sk-ant-test-good-gateway", "content-type": "application/json", ...(options.extraHeaders as Record<string, string> | undefined) },
-              body: JSON.stringify({ model: "claude-sonnet-5-5", ...(input as object) })
+              headers: { ...Object.fromEntries(request.headers), "x-api-key": "sk-ant-test-good-gateway" },
+              body
             }));
             anthropicStream = await relayed!.clone().text();
             return relayed;
@@ -177,19 +188,21 @@ describe("the wires the fakes stand in for", () => {
         throw new Error(`agents touched AI binding member ${JSON.stringify(name)}, which the fake doesn't have`);
       }
     });
-    const ai = createAI({ binding: binding as never, id: "demo", metadata: { u: "agent", d: "contract.example" } });
-    const specifier = "anthropic/claude-sonnet-5.5";
-    const model = withVendorCompat(ai(specifier) as Model<Api>, specifier);
-    const message = await ai.provider.streamSimple(model, normalizeContext(conversation(model)), { reasoning: "medium" }).result();
+    // The committed demo model, as the deployment names it.
+    const env = { ...committedModels(), AI: binding } as unknown as Env;
+    const { provider, model } = gatewayDemoLane(env, { u: "agent", d: "contract.example" });
+    const message = await provider.streamSimple(model, normalizeContext(conversation(model)), { reasoning: "medium" }).result();
     expect(message.stopReason, message.errorMessage ?? "").toBe("stop");
     expect(calls).toHaveLength(1);
     const [call] = calls;
-    const { signal: _signal, ...options } = call!.options;
+    const url = new URL(call!.url);
     check({
-      wire: "ai-binding-run",
+      wire: "ai-binding-passthrough",
       request: {
-        call: [`model: ${call!.model}`, ...paths(shapeOf(options)).map((line) => `options.${line}`)],
-        body: paths(shapeOf(call!.input))
+        method: "POST",
+        path: `${url.origin}${url.pathname}`,
+        headers: call!.headers,
+        body: paths(shapeOf(JSON.parse(call!.body)))
       },
       response: { source: "fake", stream: streamShape(anthropicStream) }
     });

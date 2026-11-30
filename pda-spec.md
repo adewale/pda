@@ -82,7 +82,7 @@ The Worker turns a verified app session into the person's Durable Object and for
 | Name | Kind | Purpose |
 | --- | --- | --- |
 | `THINKING_LEVEL` | var | `medium` |
-| `DEMO_GATEWAY_ID`, `DEMO_MODEL_ID` | var | The demo lane: gateway `demo`, `anthropic/claude-sonnet-5.5`, as AI Gateway's catalog spells it (`agents` resolves it in pi-ai's gateway registry, which must give it a price, or the caps can't work) |
+| `DEMO_GATEWAY_ID`, `DEMO_MODEL_ID` | var | The demo lane: gateway `demo`, `anthropic/claude-sonnet-5-5`, as `<provider>/<model id>` in pi-ai's own catalogs, which must give it a price, or the caps can't work. It goes through the gateway's passthrough to the vendor ([decision 59](docs/decisions.md#59-the-demo-model-by-pis-name-through-ai-gateways-passthrough)) |
 | `DEMO_DAILY_USD_PER_USER`, `DEMO_DAILY_USD_PER_DOMAIN` | var | Daily demo caps in US dollars, per UTC day: `2` and `10`. `0` turns the demo off |
 | `ANTHROPIC_MODEL_ID`, `OPENAI_MODEL_ID` | var | The own-key lane's model per provider: `claude-sonnet-5-5`, `gpt-6.1-sol` |
 | `SIGNUP` | var | `allowlist` (committed) or `open` |
