@@ -165,7 +165,7 @@ App sign-in is the Worker's own Google and GitHub OAuth. It is separate from Pop
 
 - **Model.** One pi model, `personal-agent/model`, whose provider picks the lane at every call (see Model access). Sessions created before it existed are pointed at it on start.
 - **Thinking.** `THINKING_LEVEL`; Pi's levels are minimal, low, medium, high, xhigh and max.
-- **Retries.** 5 retries from 1 s, doubling.
+- **Retries.** 5 retries from 1 s, doubling. pi decides what to retry from the error's text; the router stores a vendor's error in words that keep that decision, and has Google's per-minute limits retried ([decision 60](docs/decisions.md#60-model-errors-in-words-one-card-per-failed-answer-and-googles-per-minute-limits-retried)). pi records every failed attempt; the page shows a run of them as one card, or a quiet line when a retry answered.
 - **Compaction.** A context budget, below.
 - **No caches on timers.** `documentRetentionMs` and `contextRetentionMs` are 0: pi drops a document and a finished run's context once they are used, and rebuilds them from SQLite. Its ten-minute defaults run on timers it arms only where a timer can be unreferenced, and under `nodejs_compat` a timer has an `unref()` that does nothing, so a pending timer would keep the object from hibernating after every turn (decision 33).
 - **A storage error.** pi closes itself for good after one, and every later call fails. The agent watches pi's `closed`; on a failure it writes a `pi.session_failed` job event (the error's class only) and calls `ctx.abort()`, so the sockets close, the page reconnects, and the next request or alarm opens pi again from storage.

@@ -1,0 +1,75 @@
+{
+  "checkedAt": "2026-11-26T10:30:17.364Z",
+  "origin": "https://poppydemoagent.dev",
+  "provenance": {
+    "commit": "c0a9a85",
+    "dirty": false,
+    "workerVersion": "19c7df7e-1f52-47bc-8774-8968ee1696fc",
+    "protocolVersions": [
+      "0.4",
+      "1.0"
+    ],
+    "protocolRevision": "2026-11-19",
+    "protocolRevisions": {
+      "0.4": "2026-11-11",
+      "1.0": "2026-11-19"
+    }
+  },
+  "checks": [
+    {
+      "path": "/api/build-info",
+      "status": 200
+    },
+    {
+      "path": "/",
+      "status": 200
+    },
+    {
+      "path": "/about",
+      "status": 200
+    },
+    {
+      "path": "/about/ecosystem",
+      "status": 200
+    },
+    {
+      "path": "/privacy",
+      "status": 200
+    },
+    {
+      "path": "/validator",
+      "status": 200
+    },
+    {
+      "path": "/poppy/client.json",
+      "status": 200
+    },
+    {
+      "path": "/poppy/jwks.json",
+      "status": 200
+    },
+    {
+      "path": "/api/sign-in-options",
+      "status": 200
+    },
+    {
+      "path": "/auth/github",
+      "status": 303
+    },
+    {
+      "path": "/auth/google",
+      "status": 303
+    },
+    {
+      "path": "/api/me",
+      "status": 401
+    },
+    {
+      "path": "/api/agent-data",
+      "status": 401
+    }
+  ],
+  "verification": "public HTTP only",
+  "authenticatedJourneyVerified": false,
+  "passed": true
+}

@@ -96,6 +96,21 @@ describe("the own-key Gemini lane", () => {
     connection.socket.close();
   });
 
+  it("retries Google's per-minute limit and answers, showing each failed attempt in words", async () => {
+    const a = await onGemini();
+    const id = crypto.randomUUID();
+    // Before decision 60, pi read Google's words (quota, billing) as a lasting limit and gave up at once.
+    await say(a, `Hello [per-minute-limit:${id}:2]`);
+    const failed = a.connection.client.view().messages.filter((message) => message.role === "assistant" && "error" in message && message.error);
+    expect(failed).toHaveLength(2);
+    for (const message of failed) {
+      expect("error" in message ? message.error : "").toBe(
+        "Gemini answered HTTP 429 (RESOURCE_EXHAUSTED): the per-minute limit of 250000 input tokens for gemini-4-hydrogen on the free tier is reached. It asked to wait 1 second."
+      );
+    }
+    a.connection.socket.close();
+  });
+
   it("signs only the unsigned function calls of model turns, and leaves a request without any alone", () => {
     const own = { functionCall: { name: "calculate", args: {} }, thoughtSignature: "c2ln" };
     const foreign = { functionCall: { name: "calculate", args: {} } };

@@ -12,6 +12,7 @@ import { receipts, PoppyCard, openDirect, NeedsYouPanel, HiddenDirectRow, Direct
 import { BrowserViews } from "./poppy-browser";
 import { AllowCompanyContext } from "./poppy-company";
 import { Composer, type ComposerHandle } from "./composer";
+import { describeModelError } from "../model-errors";
 
 function Capability({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
   return (
@@ -58,7 +59,7 @@ function Working({ session }: { session: PiSession }) {
   // The tool's own line above says what it is doing; this only says that work is going on.
   const text = retry
     ? retry.at > now
-      ? `The model didn't answer (${retry.error}). Trying again in ${countdown(retry.at - now)}`
+      ? `The model didn't answer (${describeModelError(retry.error).text}). Trying again in ${countdown(retry.at - now)}`
       : "Trying the model again"
     : tools.length
       ? "Working"
@@ -190,6 +191,7 @@ export function ChatPage({
               live={live}
               runningTools={runningTools}
               onRetry={reviewMessage}
+              retrying={running && session.retry !== null}
               decisions={decisions}
               events={events}
               {...(onProtocol ? { onProtocol } : {})}

@@ -820,3 +820,26 @@ Speaking both versions was superseded by [decision 49](#49-03-dropped-the-agent-
   - The turn log's `provider` for a demo call is `anthropic`, not `cloudflare`; its `lane` still says `demo`.
   - Unified Billing and the spend metadata on the provider-native path still need a real call: a remote dev run before deploying, then one demo message on production ([deployment-tasks](deployment-tasks.md#remaining-live-checks)).
 - **When.** 30 November 2026, at the owner's request.
+
+## 60. Model errors in words, one card per failed answer, and Google's per-minute limits retried
+
+- **Context.** On 30 November the owner's first Gemini message showed four red cards, each with Google's error as escaped JSON inside JSON, and a **Send again** on each. Three things lay behind it:
+  - **pi keeps each SDK's wrapping of the vendor's error as its error text.** Anthropic's is `529 {json}`, OpenAI's is `OpenAI API error (429): {json}`, and Google's is the error body as JSON, which Google's SDK nests as a string inside another JSON object when a streamed request fails. The page showed the text as it was.
+  - **pi-durable appends every failed attempt to the transcript**, retries included (`generation.js`), so one unanswered message leaves one failed entry per attempt.
+  - **pi retries by reading the error text.** The harness retries a failed attempt when its text matches pi-ai's list of transient errors (`utils/retry.js`) and none of its lasting ones, up to our policy's 5 retries at 1, 2, 4, 8 and 16 seconds. It ignores the wait a vendor asks for. Anything mentioning "billing" or "quota exceeded" is lasting, so Google's 429 for a per-minute limit ("You exceeded your current quota, please check your plan and billing details … Please retry in 10s") ended the turn at once. pi-ai's other retry layer, inside one request, honours `retry-after`, but it's off unless the caller passes `maxRetries`, and Google's SDK errors carry no headers for it to read.
+- **Decision.**
+  - **The error in words** (`src/model-errors.ts`). For each of the three shapes: who answered, the HTTP status, the vendor's code, the vendor's own words, and the wait it asked for. For example, `Gemini answered HTTP 503 (UNAVAILABLE): "This model is currently experiencing high demand. …"`. Any other text, such as our own sentences or the gateway's, stays as it was. The page describes what it shows, so errors recorded before this change read the same way.
+  - **The router stores the words** (`modelErrorText` in `src/model-router.ts`), so pi's records, the retry line and the turn's failure notice read them too. pi reads the same text after the router returns it, so the words must leave pi's two readings as they were: whether to retry, and whether the context overflowed. Where they wouldn't, the vendor's text stays, as for Anthropic's internal error mid-stream, which pi retries by its JSON. A corpus of every vendor case (`test/fixtures/model-errors.ts`) holds the words to pi's own classifiers.
+  - **Google's per-minute limits are retried.** For a 429 whose `QuotaFailure` names a per-minute quota, the words say so ("the per-minute limit of 250000 input tokens for gemini-4-hydrogen on the free tier is reached. It asked to wait 10 seconds."), which pi retries. A daily quota keeps Google's words and still ends the turn.
+  - **One card per failed answer** (`src/ui/failures.ts`). Failed attempts in a row show once. When no attempt answered: one card with the last error, "It tried 4 times, with the same error each time" or "with 2 different errors" opening to each, and one **Send again**. When a retry answered, or pi is waiting to try again, a quiet line opens to the errors.
+  - **Retries per vendor.** Checked against each vendor's errors as pi records them. Retried: Anthropic's 529 and 429; OpenAI's 429 rate limit and 5xx; Google's 503; and now Google's per-minute 429. Not retried: Anthropic's credit balance, OpenAI's `insufficient_quota`, Google's daily quota, a refused key, and an overflow, which pi summarises instead. The backoff, 31 seconds over five retries, covers the waits these vendors ask for in a rate limit. A longer wait fails after the fifth retry.
+- **Alternatives.**
+  - *Words on the page only*: the retry wouldn't change, and pi's failure notices would still quote JSON.
+  - *pi-ai's retries inside one request* (`maxRetries`): they honour `retry-after` for Anthropic and OpenAI, but sleep inside the attempt, so the object can't hibernate and the failed attempts don't show. Google's errors carry no headers for them either.
+  - *Change pi's lists*: they're upstream. A report that Google's per-minute 429 reads as lasting would go to pi only with the owner's approval, and none has been drafted.
+  - *Hide failed attempts*: a person couldn't see why an answer took 30 seconds.
+- **Consequences.**
+  - The words are tied to pi's classifiers. A pi upgrade that changes them fails the corpus test, not production.
+  - Failed attempts stay in pi's transcript as pi records them; only the page folds them.
+  - The pause before a per-minute retry is pi's backoff, not Google's hint: the attempts at 1, 3 and 7 seconds may meet the limit again before the one at 15 seconds clears it.
+- **When.** 30 November 2026, at the owner's request.
