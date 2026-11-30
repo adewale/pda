@@ -16,6 +16,8 @@
  * straight to the vendor.
  */
 
+import { googleQuotaBody } from "./fixtures/model-errors";
+
 type KeyState = "ok" | "revoked" | "refused";
 
 /** A key's state from its `-`-separated segments: `bad` is refused, `revoked` passes the key check only. */
@@ -363,6 +365,9 @@ const EXPIRED_KEY_GOOGLE = () =>
     { status: 400 }
   );
 
+/** Requests each `[per-minute-limit:<id>:<n>]` marker has refused so far: the one shared state, keyed by a test's own id. */
+const perMinuteLimited = new Map<string, number>();
+
 const geminiError = (code: number, status: string, message: string) =>
   Response.json({ error: { code, message, status } }, { status: code });
 
@@ -589,6 +594,15 @@ function fakeGemini(url: URL, method: string, headers: Headers, rawBody: string)
       .join("\n");
     if (freshText.includes("[bad-request]")) {
       return geminiError(400, "INVALID_ARGUMENT", "Request contains an invalid argument.");
+    }
+    // `[per-minute-limit:<id>:<n>]`: the first n requests carrying it meet Google's per-minute quota (HTTP 429).
+    const limited = /\[per-minute-limit:([\w-]+):(\d+)\]/.exec(freshText);
+    if (limited) {
+      const seen = perMinuteLimited.get(limited[1]!) ?? 0;
+      if (seen < Number(limited[2])) {
+        perMinuteLimited.set(limited[1]!, seen + 1);
+        return Response.json(googleQuotaBody("GenerateContentInputTokensPerModelPerMinute-FreeTier", "1s"), { status: 429 });
+      }
     }
     const alreadyMade = new Set(
       contents.flatMap((item) =>

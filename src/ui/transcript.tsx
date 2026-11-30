@@ -19,6 +19,8 @@ import { code } from "@streamdown/code";
 import { useId, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { Streamdown } from "streamdown";
 import type { TranscriptMessage, TranscriptPart } from "../protocol";
+import { describeModelError } from "../model-errors";
+import { failedRuns, type AttemptError, type FailedRun } from "./failures";
 import { AttachmentThumb, splitMarkers } from "./attachments";
 import { Action } from "./controls";
 import { SUMMARY_NOTICE } from "./history";
@@ -499,12 +501,15 @@ export function Transcript({
   onRetry,
   decisions,
   events = [],
-  onProtocol
+  onProtocol,
+  retrying = false
 }: {
   messages: readonly TranscriptMessage[];
   live: TranscriptMessage | null;
   runningTools: readonly string[];
   onRetry?: (text: string) => void;
+  /** pi is waiting to try the model again after a failed attempt. */
+  retrying?: boolean;
   decisions?: ReturnType<typeof stepDecisions>;
   events?: readonly TimelineEvent[];
   onProtocol?: (domain: string) => void;
@@ -522,6 +527,9 @@ export function Transcript({
     return { results, called, companies: companyNames(results.values()) };
   }, [all]);
   const thinking = useMemo(() => thinkingByTurn(all), [all]);
+  // Failed attempts in a row show once, at the first; the rest are skipped.
+  const runs = useMemo(() => failedRuns(all, retrying), [all, retrying]);
+  const inRun = useMemo(() => new Set([...runs.values()].flatMap((run) => run.ids.slice(1))), [runs]);
   const context: StepContext = { decisions: decisions ?? NO_DECISIONS, companies, onRetry, onProtocol };
   const pending = [...events].sort((a, b) => a.at - b.at);
 
@@ -535,7 +543,9 @@ export function Transcript({
   };
   for (const message of all) {
     if (message !== live) eventsUpTo(message.timestamp);
-    items.push(renderMessage(message));
+    if (inRun.has(message.id)) continue;
+    const run = runs.get(message.id);
+    items.push(run ? <FailedAttempts key={message.id} run={run} retryText={lastUserText} onRetry={onRetry} /> : renderMessage(message));
   }
   eventsUpTo(Number.POSITIVE_INFINITY);
   return <div className="space-y-6">{items}</div>;
@@ -619,7 +629,7 @@ export function Transcript({
             {message.error ? (
               <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-kumo-danger-tint px-4 py-3">
                 <p className="min-w-0 flex-1 text-base text-pretty text-kumo-danger">
-                  Your agent couldn't finish this answer: {message.error}
+                  Your agent couldn't finish this answer: {describeModelError(message.error).text}
                 </p>
                 {onRetry && retryText ? (
                   <Action variant="secondary" icon={<ArrowClockwiseIcon size={16} aria-hidden />} onClick={() => onRetry(retryText)}>
@@ -636,3 +646,64 @@ export function Transcript({
 }
 
 const NO_DECISIONS: ReturnType<typeof stepDecisions> = { approvals: new Map() };
+
+/** "once", "twice", "3 times". */
+function times(count: number): string {
+  return count === 1 ? "once" : count === 2 ? "twice" : `${count} times`;
+}
+
+/** Each error the attempts met, in order, a repeat shown once with its count. */
+function AttemptList({ errors }: { errors: readonly AttemptError[] }) {
+  return (
+    <ol className="mt-1 list-decimal space-y-1 pl-5">
+      {errors.map((error, index) => (
+        <li key={index} className="text-pretty">
+          {error.count > 1 ? `${error.count} attempts: ` : ""}
+          {error.text}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/**
+ * A run of failed model attempts, shown once: a card with one Send again when
+ * no attempt answered, or a quiet line, opening to the errors, when a retry
+ * answered or pi is about to try again.
+ */
+function FailedAttempts({ run, retryText, onRetry }: { run: FailedRun; retryText: string; onRetry: ((text: string) => void) | undefined }) {
+  const attempts = run.ids.length;
+  if (run.outcome !== "failed") {
+    return (
+      <details className="text-[13px] text-kumo-subtle">
+        <summary className="inline-flex min-h-10 cursor-pointer items-center rounded-md font-medium">
+          {run.outcome === "answered"
+            ? `The model didn't answer ${times(attempts)} before this answer`
+            : `The model didn't answer ${times(attempts)} so far. Your agent will try again`}
+        </summary>
+        <AttemptList errors={run.errors} />
+      </details>
+    );
+  }
+  return (
+    <div role="alert" className="flex max-w-[70ch] flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-kumo-danger-tint px-4 py-3">
+      <div className="min-w-0 flex-1 space-y-1 text-kumo-danger">
+        <p className="text-base text-pretty">Your agent couldn't finish this answer: {run.last}</p>
+        {attempts > 1 && run.errors.length === 1 ? <p className="text-[13px]">It tried {times(attempts)}, with the same error each time.</p> : null}
+        {run.errors.length > 1 ? (
+          <details className="text-[13px]">
+            <summary className="inline-flex min-h-10 cursor-pointer items-center rounded-md font-medium">
+              It tried {times(attempts)}, with {run.errors.length} different errors
+            </summary>
+            <AttemptList errors={run.errors} />
+          </details>
+        ) : null}
+      </div>
+      {onRetry && retryText ? (
+        <Action variant="secondary" icon={<ArrowClockwiseIcon size={16} aria-hidden />} onClick={() => onRetry(retryText)}>
+          Send again
+        </Action>
+      ) : null}
+    </div>
+  );
+}

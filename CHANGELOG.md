@@ -4,11 +4,63 @@ Release notes and upgrade instructions for PDA. Entries are newest first, inspir
 
 ## Unreleased
 
+**Changed:**
+- A model's error reads in words: who answered, the HTTP status, the vendor's code and its own words, and how long it asked to wait ([decision 60](docs/decisions.md#60-model-errors-in-words-one-card-per-failed-answer-and-googles-per-minute-limits-retried)). It was each SDK's JSON, Google's nested inside another JSON object. Errors recorded before read the same way on the page.
+- A failed answer shows one card, however many times pi tried, with one **Send again**. The card says whether every attempt met the same error and opens to each one. A retry that answered, or one still to come, shows a quiet line instead.
+
+**Fixed:**
+- Gemini's per-minute limits (HTTP 429 for a quota that resets each minute) are retried; pi read Google's wording, which speaks of quota and billing, as a lasting limit and ended the turn.
+
+## Released 30 November 2026, third deployment (`24f3562`) — Gemini auth keys
+
+**Deployed** commit `24f3562` as Worker version `ac76043c-d395-43cb-8a8a-c3d7ea055af2` ([receipt](docs/evidence/deployment-2026-11-30/receipt-24f3562.json)).
+
 **Fixed:**
 - A Gemini key from Google AI Studio was refused before it reached Google: AI Studio has made every new key as an auth key starting `AQ.` since 28 May 2026, and the format check accepted only `AIza`. Both are accepted now, and both are redacted from logs, transcripts and memory ([decision 58](docs/decisions.md#58-gemini-as-a-third-own-key-vendor)).
+
+**Validation:** the full offline suite, a table test of every provider's key format and redaction (shown to fail when a prefix or a redaction is broken), CI on `24f3562`, `check:live`, and the [Gemini live check](docs/deployment-tasks.md#remaining-live-checks) with a real auth key.
+
+## Released 30 November 2026, second deployment (`f235eb8`) — Gemini own keys
+
+**Deployed** commit `f235eb8` as Worker version `b0910a9b-6ba9-4c68-9d56-a482682726bc` ([receipt](docs/evidence/deployment-2026-11-30/receipt-f235eb8.json)).
+
+**Added:**
+- Google Gemini as a third own-key vendor, on `gemini-4-hydrogen` from pi-ai's Google catalog ([decision 58](docs/decisions.md#58-gemini-as-a-third-own-key-vendor); [adewale/pda#74](https://github.com/adewale/pda/pull/74) by Hussain Chinoy, rebased as #85). Tool calls another model made get Google's documented skip value, so a conversation can move from the demo's Claude to Gemini.
+
+**Upgrading:** `GEMINI_MODEL_ID` is required; the committed `wrangler.jsonc` sets it.
+
+## Released 30 November 2026 (`87f986a`) — the demo model by pi's name
+
+**Deployed** commit `87f986a` as Worker version `36b694d4-ed40-4b92-8cbf-d924d237dc96` ([receipt](docs/evidence/deployment-2026-11-30/receipt-87f986a.json)).
+
+**Fixed:**
 - Every demo-lane call failed after `85a1d28` was deployed: AI Gateway's `env.AI.run`, which `agents` 0.34.1 uses for a model named from the gateway's catalog, refused pi-ai's effort messages ([decision 59](docs/decisions.md#59-the-demo-model-by-pis-name-through-ai-gateways-passthrough)). The demo model now comes from pi-ai's own catalog and goes through the gateway's passthrough to Anthropic, with the request the own-key lane sends.
 
 **Upgrading:** `DEMO_MODEL_ID` is now named as pi-ai's catalogs name it, `<provider>/<model id>`: `anthropic/claude-sonnet-5-5`, not `anthropic/claude-sonnet-5.5`. A deployment that overrides it in `deployment.local.json` must rename it; the deploy check refuses the old spelling.
+
+**Validation:** two real turns through `dpa-gateway` from a scratch Worker before merging, CI on `87f986a`, `check:live`, and one demo message on production ([deployment-tasks](docs/deployment-tasks.md#remaining-live-checks)).
+
+## Released 29 November 2026 (`85a1d28`) — pi 1.6.1 and agents 0.34.1
+
+**Deployed** commit `85a1d28` as Worker version `6e6d73d9-58eb-4ec1-9165-c47a44c4260c` ([receipt](docs/evidence/deployment-2026-11-29/receipt.json)).
+
+**Changed:**
+- pi-ai, pi-durable, chord and pi-telemetry `~1.6.1`, with pi-schema, and `agents` 0.34.1 ([decision 57](docs/decisions.md#57-pi-161-and-agents-0341-a-forward-only-storage-and-the-watch-transport)). The page follows the session with Cloudflare's re-synced watch transport and loads earlier pages back to the newest reset.
+- **Clear chat** resets the conversation (#72 by tomkarlo, scoped to its conversation in #82).
+- Markdown reports escape a list number at its dot (#83); live interop scenarios a Company can't run are `unsupported` (#29).
+
+**Upgrading:** storage moves forward only. pi 1.6 rebuilds `pi_tasks` (schema version 2) on each agent's first wake, and pi 1.3 refuses that database, so a bad deploy is fixed by deploying forward. Reload any tab open during the deploy.
+
+**Known issue:** every demo-lane call failed on this release; `87f986a` fixed it.
+
+**Validation:** the upgrade ran locally on one persistent store before production (the [record](docs/deployment-tasks.md#releases-of-26-to-30-november-2026)), CI on `85a1d28`, and `check:live`.
+
+## Released 26 November 2026, second deployment (`c0a9a85`) — expected and got beyond the validator
+
+**Deployed** commit `c0a9a85` as Worker version `19c7df7e-1f52-47bc-8774-8968ee1696fc` ([receipt](docs/evidence/deployment-2026-11-26-c0a9a85/receipt.json)).
+
+**Changed:**
+- Expected and got show apart, and long URLs as values, beyond the validator's results page ([decision 56](docs/decisions.md#56-the-pair-and-the-url-layout-beyond-the-validator); #81). The release records of 12, 13 and 26 November (#79) and `read_url`'s User-Agent (#80) are documentation only.
 
 ## Released 26 November 2026 (`64a04ab`) — who answered a fetch, and every diagnostic says what was expected and what was got
 

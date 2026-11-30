@@ -7,6 +7,7 @@ import { Workspace } from "../../src/ui/shell";
 import type { PiSession, PoppyView } from "../../src/use-pi-session";
 import { toIssuer } from "../../src/poppy/issuer";
 import type { ScheduledItem } from "../../src/ui/scheduled";
+import { MODEL_ERRORS } from "../fixtures/model-errors";
 
 /**
  * The signed-in page (`src/ui/shell.tsx`) with a fixture in place of the
@@ -419,6 +420,53 @@ describe("chat", () => {
     expect(screen.getByText(/Review the message and its selected Companies/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(submitted).toEqual(["Hello"]);
+  });
+
+  it("shows a failed answer's attempts as one card with one Send again, in words, not the vendor's JSON", () => {
+    const busy = MODEL_ERRORS.find((each) => each.name === "Gemini high demand, nested")!.text;
+    const quota = MODEL_ERRORS.find((each) => each.name === "Gemini per-minute quota, nested")!.text;
+    const messages: TranscriptMessage[] = [
+      { id: "1", role: "user", parts: [{ type: "text", text: "Say hello in five words." }], timestamp: 1 },
+      ...[busy, busy, busy, quota].map((error, index): TranscriptMessage => ({ id: `a${index}`, role: "assistant", parts: [], timestamp: 2 + index, error }))
+    ];
+    open("/", session({ messages }));
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]!.textContent).toContain("Your agent couldn't finish this answer: Gemini answered HTTP 429 (RESOURCE_EXHAUSTED): the per-minute limit");
+    expect(alerts[0]!.textContent).toContain("It tried 4 times, with 2 different errors");
+    expect(alerts[0]!.textContent).toContain("3 attempts: Gemini answered HTTP 503 (UNAVAILABLE)");
+    expect(alerts[0]!.textContent).not.toMatch(/[{}]|\\"/);
+    expect(screen.getAllByRole("button", { name: "Send again" })).toHaveLength(1);
+  });
+
+  it("says once that the same error came every time", () => {
+    const busy = MODEL_ERRORS.find((each) => each.name === "OpenAI overloaded")!.text;
+    const messages: TranscriptMessage[] = [
+      { id: "1", role: "user", parts: [{ type: "text", text: "Hello" }], timestamp: 1 },
+      ...[1, 2, 3].map((n): TranscriptMessage => ({ id: `a${n}`, role: "assistant", parts: [], timestamp: 1 + n, error: busy }))
+    ];
+    open("/", session({ messages }));
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain('OpenAI answered HTTP 503 (server_error): "The server is overloaded or not ready yet."');
+    expect(alert.textContent).toContain("It tried 3 times, with the same error each time.");
+  });
+
+  it("shows no failure when a retry answered, or while the agent is about to try again", () => {
+    const busy = MODEL_ERRORS.find((each) => each.name === "Anthropic overloaded")!.text;
+    const failedTwice: TranscriptMessage[] = [
+      { id: "1", role: "user", parts: [{ type: "text", text: "Hello" }], timestamp: 1 },
+      { id: "a", role: "assistant", parts: [], timestamp: 2, error: busy },
+      { id: "b", role: "assistant", parts: [], timestamp: 3, error: busy }
+    ];
+    const answered = open("/", session({ messages: [...failedTwice, { id: "c", role: "assistant", parts: [{ type: "text", text: "Hi there" }], timestamp: 4 }] }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("The model didn't answer twice before this answer")).toBeTruthy();
+    answered.unmount();
+    open("/", session({ messages: failedTwice, running: true, retry: { at: Date.now() + 4_000, error: busy } }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("The model didn't answer twice so far. Your agent will try again")).toBeTruthy();
+    // The working line reads the error in words too.
+    expect(screen.getAllByRole("status").map((node) => node.textContent).join(" ")).toContain('The model didn\'t answer (Anthropic answered HTTP 529 (overloaded_error): "Overloaded")');
   });
 
   it("routes a retry through the composer without dropping the draft or sending by itself", () => {

@@ -13,6 +13,8 @@ import {
   type TranscriptContext
 } from "@earendil-works/pi-ai";
 import { createModels, createProvider } from "@earendil-works/pi-ai/models";
+import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
+import { isRetryableAssistantError } from "@earendil-works/pi-ai/utils/retry";
 import { createAI } from "agents/models/pi-ai";
 import { budgetDomain, maySignIn, onDemo, type ListEnv } from "./allowlist";
 import { budgetWindow } from "./compaction";
@@ -34,6 +36,7 @@ import {
 } from "./model-keys";
 import type { Identity } from "./session";
 import { departure, ours, show, shown } from "./diagnostic";
+import { describeModelError } from "./model-errors";
 
 /**
  * Which model lane a person's agent uses, decided before every model call:
@@ -157,6 +160,24 @@ export function modelErrorCode(message: Pick<AssistantMessage, "stopReason" | "e
   if (/timed? ?out|timeout/i.test(text)) return "timeout";
   const status = /\b([45]\d\d)\b/.exec(text)?.[1];
   return status ? `http_${status}` : "error";
+}
+
+/**
+ * A failed call's error text in words (decision 60), as pi will store it and
+ * the page will show it. pi reads the same text after the router returns it,
+ * to decide whether to retry and whether the context overflowed, so the new
+ * text must leave both readings as they were, except where the description
+ * says a retry is expected to help (a Google per-minute quota, whose own
+ * words read as a lasting limit). Otherwise the vendor's text stays.
+ */
+export function modelErrorText(message: AssistantMessage, vendor: string): AssistantMessage {
+  if (message.stopReason !== "error" || !message.errorMessage) return message;
+  const described = describeModelError(message.errorMessage, vendor);
+  if (described.text === message.errorMessage) return message;
+  const next: AssistantMessage = { ...message, errorMessage: redactKeys(described.text) };
+  const retry = described.retryable ?? isRetryableAssistantError(message);
+  if (isRetryableAssistantError(next) !== retry || isContextOverflow(next) !== isContextOverflow(message)) return message;
+  return next;
 }
 
 /**
@@ -426,7 +447,7 @@ export class ModelAccess {
         if (event.type === "done") final = event.message;
         if (event.type === "error") {
           final = event.error;
-          if (lane.kind === "own_key") forwarded = { ...event, error: await this.#keyError(lane, event.error) };
+          forwarded = { ...event, error: await this.#failed(lane, event.error) };
         }
         // A done/error event resolves stream.result() immediately. Hold it until
         // local accounting is durable, so the next tool/model call sees its cost.
@@ -455,7 +476,7 @@ export class ModelAccess {
           await this.flushSettlements().catch(() => undefined);
         }
       }
-      const ended = lane.kind === "own_key" && message.stopReason === "error" ? await this.#keyError(lane, message) : message;
+      const ended = message.stopReason === "error" ? await this.#failed(lane, message) : message;
       this.#record(entitlement, lane, started, ended, null);
       if (terminal) out.push(terminal);
       out.end(ended);
@@ -469,6 +490,13 @@ export class ModelAccess {
       });
     });
     return out;
+  }
+
+  /** A failed call's message: an own key's refusal handled first, then the error in words. */
+  async #failed(lane: Lane, message: AssistantMessage): Promise<AssistantMessage> {
+    const checked = lane.kind === "own_key" ? await this.#keyError(lane, message) : message;
+    const vendor = lane.model.provider in PROVIDER_LABEL ? PROVIDER_LABEL[lane.model.provider as KeyProvider] : lane.model.provider;
+    return modelErrorText(checked, vendor);
   }
 
   /** An own-key call's error: keys redacted from the message; a 401 marks the key invalid. */
