@@ -9,10 +9,12 @@ import { describe, expect, it } from "vitest";
 import type { Entitlement } from "../src/model-router";
 import { demoCatalogModel, gatewayDemoLane, nativeProviders, refusalText } from "../src/model-router";
 import { calculateCost } from "@earendil-works/pi-ai";
-import { keyContext } from "../src/model-keys";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { keyContext, NO_AMBIENT_AUTH } from "../src/model-keys";
 import { Sealer } from "../src/poppy/store";
 import { agentNameFor, type Identity } from "../src/session";
 import { keyState } from "./fake-models";
+import { anthropicStream, fakeGateway, type GatewayRequest, type RunCall } from "./fake-gateway";
 import { chat, connect, fetchWorker, ORIGIN, sessionCookie, until } from "./agent-helpers";
 import type { PersonalAgent } from "./worker";
 
@@ -222,32 +224,28 @@ describe("precedence and who pays", () => {
     expect(nativeProviders().map((provider) => provider.id)).toEqual(["anthropic", "openai"]);
   });
 
-  it("tags demo calls with the agent and its budget domain, on the demo gateway, and prices them by pi-ai's catalog", async () => {
-    const calls: Array<{ model: string; options: { gateway?: { id?: string } } }> = [];
-    // The demo model speaks Anthropic Messages through the gateway; its stream reports usage.
+  it("sends demo calls to the gateway's Anthropic passthrough, tagged with the agent and its budget domain, and prices them by pi-ai's catalog", async () => {
+    const requests: GatewayRequest[] = [];
+    const runs: RunCall[] = [];
     const usage = { input_tokens: 1_234, output_tokens: 567 };
-    const sse = [
-      ["message_start", { type: "message_start", message: { id: "m", type: "message", role: "assistant", content: [], model: "claude-sonnet-5-5", stop_reason: null, stop_sequence: null, usage: { input_tokens: usage.input_tokens, output_tokens: 1 } } }],
-      ["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }],
-      ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "hello" } }],
-      ["content_block_stop", { type: "content_block_stop", index: 0 }],
-      ["message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: usage.output_tokens } }],
-      ["message_stop", { type: "message_stop" }]
-    ].map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("");
-    // `agents` runs a gateway model through the binding, with the gateway and its metadata as options.
-    const binding = {
-      run: async (model: string, _input: unknown, options: { gateway?: { id?: string } }) => {
-        calls.push({ model, options });
-        return new Response(sse, { headers: { "Content-Type": "text/event-stream" } });
-      }
-    } as unknown as Ai;
+    const binding = fakeGateway({ requests, runs, answer: () => anthropicStream("hello", usage) });
     const { provider, model } = gatewayDemoLane({ ...env, AI: binding }, { u: "agent-hash", d: "corp.example" });
-    const stream = provider.streamSimple(model, { messages: [{ role: "user", content: "hi", timestamp: Date.now() }] } as never);
-    const message = await stream.result();
-    expect(calls[0]?.model).toBe("anthropic/claude-sonnet-5.5");
-    expect(calls[0]?.options.gateway?.id).toBe("demo");
-    expect(JSON.stringify(calls[0]?.options)).toContain('"metadata":{"u":"agent-hash","d":"corp.example"}');
-    expect(message.stopReason).toBe("stop");
+    // pi-ai's own Anthropic entry, by pi's name, under its own provider id.
+    expect({ provider: model.provider, id: model.id, api: model.api }).toEqual({ provider: "anthropic", id: "claude-sonnet-5-5", api: "anthropic-messages" });
+    expect(provider.id).toBe("anthropic");
+    const models = createModels({ authContext: NO_AMBIENT_AUTH });
+    models.setProvider(provider);
+    const message = await models.streamSimple(model, { messages: [{ role: "user", content: "hi", timestamp: Date.now() }] } as never).result();
+    expect(message.stopReason, message.errorMessage ?? "").toBe("stop");
+    // Never AI Gateway's catalog path, which refuses pi-ai's effort messages.
+    expect(runs).toEqual([]);
+    expect(requests).toHaveLength(1);
+    const [request] = requests;
+    expect({ gateway: request!.gateway, route: request!.route, model: request!.body.model }).toEqual({ gateway: "demo", route: "anthropic/v1/messages", model: "claude-sonnet-5-5" });
+    expect(JSON.parse(request!.headers["cf-aig-metadata"] ?? "{}")).toEqual({ u: "agent-hash", d: "corp.example" });
+    // The gateway holds the key: none leaves the Worker.
+    expect(request!.headers["x-api-key"]).toBeUndefined();
+    expect(request!.headers.authorization).toBeUndefined();
     expect(message.usage).toMatchObject({ input: usage.input_tokens, output: usage.output_tokens });
     // What the ledger will be charged: the catalog's price for that usage, never zero.
     const priced = calculateCost(demoCatalogModel(env), { ...message.usage, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } });
