@@ -27,12 +27,12 @@ function committed(name) {
 
 test("the committed models resolve in the catalogs this install ships, and a renamed one is caught before a deploy", async () => {
   const { modelCatalogProblems } = await import("../src/model-catalog.ts");
-  const vars = Object.fromEntries(["DEMO_GATEWAY_ID", "DEMO_MODEL_ID", "ANTHROPIC_MODEL_ID", "OPENAI_MODEL_ID", "THINKING_LEVEL"].map((name) => [name, committed(name)]));
+  const vars = Object.fromEntries(["DEMO_GATEWAY_ID", "DEMO_MODEL_ID", "ANTHROPIC_MODEL_ID", "OPENAI_MODEL_ID", "GEMINI_MODEL_ID", "THINKING_LEVEL"].map((name) => [name, committed(name)]));
   assert.deepEqual(modelCatalogProblems(vars), []);
   // AI Gateway's catalog spelling, which 85a1d28 deployed: the demo model is named as pi-ai's own catalog names it.
   const gatewaySpelling = modelCatalogProblems({ ...vars, DEMO_MODEL_ID: "anthropic/claude-sonnet-5.5" });
   assert.equal(gatewaySpelling.length, 1, gatewaySpelling.join("\n"));
-  assert.match(gatewaySpelling[0], /^DEMO_MODEL_ID: expected <provider>\/<model id>, a model in pi-ai's anthropic or openai catalog/);
+  assert.match(gatewaySpelling[0], /^DEMO_MODEL_ID: expected <provider>\/<model id>, a model in pi-ai's anthropic, openai or google catalog/);
   assert.match(gatewaySpelling[0], /claude-sonnet-5\.5/);
   const ownKey = modelCatalogProblems({ ...vars, OPENAI_MODEL_ID: "gpt-retired" });
   assert.equal(ownKey.length, 1, ownKey.join("\n"));

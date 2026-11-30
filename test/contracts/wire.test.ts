@@ -23,6 +23,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeContext, type Api, type AssistantMessage, type Context, type Model, type Provider } from "@earendil-works/pi-ai";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
+import { nativeProviders } from "../../src/model-catalog";
 import { gatewayDemoLane } from "../../src/model-router";
 import { fakeModels } from "../fake-models";
 import { inventedBy, paths, shapeOf, streamShape } from "./shape";
@@ -123,7 +124,7 @@ function conversation(model: Model<Api>): Context {
 /** The model settings wrangler.jsonc commits, read as text: these tests run in Node, without the Workers runtime's env. */
 function committedModels(): Record<string, string> {
   const text = readFileSync(path.join(import.meta.dirname, "../../wrangler.jsonc"), "utf8");
-  return Object.fromEntries(["THINKING_LEVEL", "DEMO_GATEWAY_ID", "DEMO_MODEL_ID", "ANTHROPIC_MODEL_ID", "OPENAI_MODEL_ID"].map((name) => {
+  return Object.fromEntries(["THINKING_LEVEL", "DEMO_GATEWAY_ID", "DEMO_MODEL_ID", "ANTHROPIC_MODEL_ID", "OPENAI_MODEL_ID", "GEMINI_MODEL_ID"].map((name) => {
     const found = new RegExp(`"${name}":\\s*"([^"]*)"`).exec(text);
     if (!found) throw new Error(`wrangler.jsonc names no ${name}`);
     return [name, found[1]!];
@@ -159,6 +160,11 @@ describe("the wires the fakes stand in for", () => {
 
   it("OpenAI Responses, on a person's own key", async () => {
     check(await ownKeyTurn("openai-responses", openaiProvider(), "gpt-6.1-sol", "sk-test-good-contract"));
+  });
+
+  it("Gemini's Generative Language API, on a person's own key, through the agent's provider", async () => {
+    const google = nativeProviders().find((provider) => provider.id === "google")!;
+    check(await ownKeyTurn("gemini-generate-content", google, "gemini-4-hydrogen", "AIza-test-good-contract"));
   });
 
   it("the AI binding, for the demo lane's model through the gateway's passthrough, and nothing else of it", async () => {

@@ -23,12 +23,18 @@ describe("the models a deployment names", () => {
     for (const named of ["anthropic/claude-sonnet-5.5", "anthropic/claude-unlisted-9-9", "claude-sonnet-5-5", "mistral/large"]) {
       const [problem, ...rest] = modelCatalogProblems({ ...env, DEMO_MODEL_ID: named });
       expect(rest, named).toEqual([]);
-      expect(problem, named).toMatch(/^DEMO_MODEL_ID: expected <provider>\/<model id>, a model in pi-ai's anthropic or openai catalog, got /);
+      expect(problem, named).toMatch(/^DEMO_MODEL_ID: expected <provider>\/<model id>, a model in pi-ai's anthropic, openai or google catalog, got /);
       expect(problem, named).toContain(named);
     }
   });
 
   it("accepts another vendor pi-ai lists, when AI Gateway passes its API through", () => {
     expect(modelCatalogProblems({ ...env, DEMO_MODEL_ID: "openai/gpt-6.1-sol" })).toEqual([]);
+  });
+
+  it("refuses Gemini as the demo model: agents' gateway passthrough doesn't know Google's API", () => {
+    const [problem, ...rest] = modelCatalogProblems({ ...env, DEMO_MODEL_ID: "google/gemini-4-hydrogen" });
+    expect(rest).toEqual([]);
+    expect(problem).toMatch(/^DEMO_MODEL_ID: expected a model speaking anthropic-messages, openai-completions or openai-responses, which AI Gateway passes through, got "google-generative-ai"/);
   });
 });
