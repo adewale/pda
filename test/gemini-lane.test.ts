@@ -83,12 +83,12 @@ describe("the own-key Gemini lane", () => {
     const connection = await connect(a.identity);
     await chat(connection.socket, connection.client, `What is 6 times 7? ${obey("calculate", { expression: "6 * 7" })}`);
     expect(await a.stub.demoCallCount()).toBeGreaterThan(0);
-    // Then on the person's own Gemini key: fakeGemini refuses an unsigned call another model made, as Gemini 3+ may.
+    // Then on the person's own Gemini key, an auth key as AI Studio makes them now: fakeGemini refuses an unsigned call another model made, as Gemini 3+ may.
     const saved = await fetchWorker(
       new Request(`${ORIGIN}/api/model-key`, {
         method: "POST",
         headers: { Cookie: a.cookie, Origin: ORIGIN, "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: "google", key: `AIza-test-good-${crypto.randomUUID()}` })
+        body: JSON.stringify({ provider: "google", key: `AQ.test-good-${crypto.randomUUID()}` })
       })
     );
     expect(saved.status).toBe(200);

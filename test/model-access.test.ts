@@ -233,9 +233,12 @@ describe("Google's key refusals", () => {
 });
 
 describe("key format and redaction", () => {
-  it("validates Gemini key prefixes, articles and workspace rejection, and scrubs AIza tokens from transcripts and logs", () => {
+  it("validates Gemini key prefixes, articles and workspace rejection, and scrubs Gemini keys of both kinds from transcripts and logs", () => {
     expect(keyFormatProblem("google", "AIzaSyA1234567890abcdef")).toBeNull();
-    expect(keyFormatProblem("google", "sk-test-0123456789abcdef")).toBe("Gemini API keys start with AIza.");
+    // An auth key, as Google AI Studio has made every new key since 28 May 2026.
+    expect(keyFormatProblem("google", "AQ.Ab8RN6Lx0123456789abcdef")).toBeNull();
+    expect(keyFormatProblem("google", "sk-test-0123456789abcdef")).toBe("Gemini API keys start with AQ. or AIza.");
+    expect(keyFormatProblem("anthropic", "AQ.Ab8RN6Lx0123456789abcdef")).toBe("Anthropic API keys start with sk-ant-.");
     expect(keyFormatProblem("google", "short")).toBe("That doesn't look like a Gemini API key.");
     expect(keyFormatProblem("anthropic", "short")).toBe("That doesn't look like an Anthropic API key.");
     expect(keyFormatProblem("openai", "short")).toBe("That doesn't look like an OpenAI API key.");
@@ -246,6 +249,10 @@ describe("key format and redaction", () => {
     expect(redactKeys(`Error for ${fullGemini} and ${shortGemini}`)).toBe("Error for [key] and [key]");
     expect(redactKeys(`Exact ${fullGemini}`, fullGemini)).toBe("Exact [key]");
     expect(String(message(`Upstream echoed ${shortGemini} and ${fullGemini}`))).toBe("Upstream echoed [secret] and [secret]");
+    const authKey = "AQ.Ab8RN6Lx0123456789abcdef_ghijkl-mnop";
+    const shortAuthKey = "AQ.Ab8RN6L";
+    expect(redactKeys(`Error for ${authKey} and ${shortAuthKey}`)).toBe("Error for [key] and [key]");
+    expect(String(message(`Upstream echoed ${shortAuthKey} and ${authKey}`))).toBe("Upstream echoed [secret] and [secret]");
 
     expect(
       modelErrorCode({

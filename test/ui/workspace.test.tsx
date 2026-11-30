@@ -771,7 +771,7 @@ describe("model settings", () => {
     const geminiRadio = providers.find((radio) => radio.getAttribute("value") === "google")!;
     fireEvent.click(geminiRadio);
     expect(screen.queryByLabelText(/Workspace ID/)).toBeNull();
-    expect(keyInput.placeholder).toBe("AIza…");
+    expect(keyInput.placeholder).toBe("AQ.…");
 
     expect(container.querySelector('a[href^="/auth/"]')).toBeNull();
     expect(container.textContent).not.toMatch(/openrouter/i);

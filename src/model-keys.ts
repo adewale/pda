@@ -219,7 +219,12 @@ export const NO_AMBIENT_AUTH: AuthContext = {
   fileExists: async () => false
 };
 
-const PREFIX: Readonly<Record<KeyProvider, string>> = { anthropic: "sk-ant-", openai: "sk-", google: "AIza" };
+/**
+ * How each vendor's keys begin. Google AI Studio has created every new key as
+ * an auth key (`AQ.…`, bound to a service account) since 28 May 2026; keys
+ * made before then are standard keys (`AIza…`).
+ */
+const PREFIXES: Readonly<Record<KeyProvider, readonly string[]>> = { anthropic: ["sk-ant-"], openai: ["sk-"], google: ["AQ.", "AIza"] };
 
 /**
  * A format problem with a pasted key, or null. Never repeats the key, not
@@ -232,8 +237,8 @@ export function keyFormatProblem(provider: KeyProvider, key: string): Problem | 
       ? shown`That doesn't look like an ${label} API key.`
       : shown`That doesn't look like a ${label} API key.`;
   }
-  if (!key.startsWith(PREFIX[provider])) {
-    return shown`${label} API keys start with ${show.name(PREFIX[provider])}.`;
+  if (!PREFIXES[provider].some((prefix) => key.startsWith(prefix))) {
+    return shown`${label} API keys start with ${show.list(PREFIXES[provider].map((prefix) => show.name(prefix)), "or")}.`;
   }
   return null;
 }
@@ -352,7 +357,7 @@ export async function checkKey(
 /** `text` with the key, and anything shaped like a provider key, replaced. For error messages that reach the transcript. */
 export function redactKeys(text: string, key?: string): string {
   let out = key ? text.split(key).join("[key]") : text;
-  out = out.replace(/\b(?:sk-|AIza)[A-Za-z0-9_*.-]{6,}/g, "[key]");
+  out = out.replace(/\b(?:sk-|AIza|AQ\.)[A-Za-z0-9_*.-]{6,}/g, "[key]");
   return out;
 }
 

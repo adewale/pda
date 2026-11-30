@@ -4,7 +4,7 @@
  * it.
  *
  * Which keys work is in the key itself, so the fakes need no shared state:
- * Anthropic `sk-ant-test-…`, OpenAI `sk-test-…` and Gemini `AIza-test-…` keys
+ * Anthropic `sk-ant-test-…`, OpenAI `sk-test-…` and Gemini `AQ.test-…` or `AIza-test-…` keys
  * work, unless one of their `-`-separated segments is `bad` (refused
  * everywhere, so they can't be saved) or `revoked` (they pass the key check,
  * then every model call is refused, as a key revoked after it was saved would
@@ -555,7 +555,8 @@ function fakeGemini(url: URL, method: string, headers: Headers, rawBody: string)
     return geminiError(400, "INVALID_ARGUMENT", "Pass the API key in the x-goog-api-key header, not the URL query string.");
   }
   const key = headers.get("x-goog-api-key") ?? "";
-  const state = keyState(key, "AIza-test-");
+  // An auth key (`AQ.test-…`) or a standard key (`AIza-test-…`): Google takes either in this header.
+  const state = keyState(key, key.startsWith("AQ.") ? "AQ.test-" : "AIza-test-");
   if (url.pathname === "/v1beta/models" && method === "GET") {
     if (key.split("-").includes("broke")) {
       return geminiError(400, "FAILED_PRECONDITION", `Billing not enabled for key ${key}`);
