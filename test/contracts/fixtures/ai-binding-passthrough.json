@@ -1,14 +1,14 @@
 {
-  "wire": "ai-binding-run",
+  "wire": "ai-binding-passthrough",
   "request": {
-    "call": [
-      "model: anthropic/claude-sonnet-5.5",
-      "options.extraHeaders.anthropic-beta: string",
-      "options.gateway.id: string",
-      "options.gateway.metadata.d: string",
-      "options.gateway.metadata.u: string",
-      "options.openaiEndpoint: string",
-      "options.returnRawResponse: boolean"
+    "method": "POST",
+    "path": "https://workers-binding.ai/ai-gateway/gateways/demo/anthropic/v1/messages",
+    "headers": [
+      "accept",
+      "anthropic-beta",
+      "anthropic-version",
+      "cf-aig-metadata",
+      "content-type"
     ],
     "body": [
       "max_tokens: number",
@@ -36,6 +36,7 @@
       "messages[].content[].text: string",
       "messages[].content[].type: =text",
       "messages[].role: =assistant",
+      "model: string",
       "output_config.effort: string",
       "stream: boolean",
       "system[].cache_control.type: =ephemeral",

@@ -106,7 +106,7 @@ Also observed: `sandbox.printwithpoppy.com`, `printwithpoppy.com`, `northbound.c
 Each requires the configured deployment/account or a real device; local failures become code work.
 
 - [ ] pi 1.6.1 and `agents` 0.34.1 ([decision 57](decisions.md#57-pi-161-and-agents-0341-a-forward-only-storage-and-the-watch-transport)), on the hosted test pair before production, since a database pi 1.6 opened can't go back:
-  - The demo lane under its new name, `anthropic/claude-sonnet-5.5`, through `env.AI.run` with the gateway option: a turn is answered and metered, and still carries the `anthropic-beta` header with `thinking-binding-controls-2026-08-01`.
+  - The demo lane: **failed on production** on 30 November, after `85a1d28` was deployed. AI Gateway's `env.AI.run` refused every demo call ("messages.10: system content must contain at least one block"). [Decision 59](decisions.md#59-the-demo-model-by-pis-name-through-ai-gateways-passthrough) moves the demo model to pi's name, `anthropic/claude-sonnet-5-5`, through the gateway's passthrough. Before deploying it, one call from a remote dev run (`wrangler dev --remote`). After deploying it, one demo turn on production: it is answered, metered, and carries the `anthropic-beta` header with `thinking-binding-controls-2026-08-01`, and the gateway's log shows the spend metadata (`u`, `d`) and Unified Billing.
   - An agent created before the upgrade opens, keeps its whole conversation, and answers; its first wake migrates pi's task table once.
   - The page after a reload: the conversation since the last reset loads in full, a summary in place; a tab open during the deploy reloads into the new socket protocol.
   - An agent hibernates while a pi task sleeps (a retry backoff) and wakes on its alarm.

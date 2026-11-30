@@ -8,7 +8,7 @@ interface __BaseEnv_Env {
 	ASSETS: Fetcher;
 	THINKING_LEVEL: "medium";
 	DEMO_GATEWAY_ID: "demo";
-	DEMO_MODEL_ID: "anthropic/claude-sonnet-5.5";
+	DEMO_MODEL_ID: "anthropic/claude-sonnet-5-5";
 	DEMO_DAILY_USD_PER_USER: 2;
 	DEMO_DAILY_USD_PER_DOMAIN: 10;
 	ANTHROPIC_MODEL_ID: "claude-sonnet-5-5";

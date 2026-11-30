@@ -47,9 +47,10 @@
     "THINKING_LEVEL": "medium",
     // The demo lane: model calls the operator pays for, through this AI
     // Gateway (Unified Billing), capped per person and per Google Workspace
-    // domain each UTC day. A cap of 0 turns the demo off.
+    // domain each UTC day. A cap of 0 turns the demo off. The model is
+    // <provider>/<model id> as pi-ai's own catalogs name it.
     "DEMO_GATEWAY_ID": "demo",
-    "DEMO_MODEL_ID": "anthropic/claude-sonnet-5.5",
+    "DEMO_MODEL_ID": "anthropic/claude-sonnet-5-5",
     "DEMO_DAILY_USD_PER_USER": 2,
     "DEMO_DAILY_USD_PER_DOMAIN": 10,
     // The own-key lane: each provider's model, from pi-ai's catalogs.

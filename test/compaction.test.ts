@@ -16,10 +16,11 @@ import { createAI } from "agents/models/pi-ai";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import { budgetWindow, CONTEXT_BUDGET, serializeForSummary, SUMMARY_SYSTEM_PROMPT, summaryRequest } from "../src/compaction";
 import type { Entitlement } from "../src/model-router";
-import { gatewayDemoLane } from "../src/model-router";
+import { demoCatalogModel, gatewayDemoLane } from "../src/model-router";
 import { agentNameFor, type Identity } from "../src/session";
 import { agent, cards, company, connect, fetchWorker, ORIGIN, sessionCookie, signInDirect, tool, until, type Agent } from "./agent-helpers";
 import type { PersonalAgent } from "./worker";
+import { emptySystemMessage, fakeGateway, type GatewayRequest, type RunCall } from "./fake-gateway";
 
 const testEnv = env as Env;
 
@@ -428,29 +429,6 @@ describe("compaction and Poppy", () => {
 });
 
 describe("the demo lane's request after a compaction (preserved thinking)", () => {
-  /**
-   * An AI binding that records each gateway model request (`env.AI.run` with
-   * a `gateway` option: the model as AI Gateway's catalog names it, the
-   * vendor's request body, its headers) and answers with a short Anthropic
-   * stream.
-   */
-  function recordingGateway(requests: Array<{ model: string; headers: Record<string, string>; query: Record<string, any>; options: Record<string, any> }>): Ai {
-    const sse = [
-      ["message_start", { type: "message_start", message: { id: "m", type: "message", role: "assistant", content: [], model: "claude-sonnet-5-5", stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } }],
-      ["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }],
-      ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } }],
-      ["content_block_stop", { type: "content_block_stop", index: 0 }],
-      ["message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } }],
-      ["message_stop", { type: "message_stop" }]
-    ].map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("");
-    return {
-      run: async (model: string, input: Record<string, any>, options: Record<string, any> = {}) => {
-        requests.push({ model, query: input, headers: (options.extraHeaders ?? {}) as Record<string, string>, options });
-        return new Response(sse, { headers: { "Content-Type": "text/event-stream" } });
-      }
-    } as unknown as Ai;
-  }
-
   /** A compacted history: the summary, then a kept answer with a signed thinking block from the same demo model. */
   function compacted(model: Model<Api>) {
     const kept: AssistantMessage = {
@@ -477,26 +455,34 @@ describe("the demo lane's request after a compaction (preserved thinking)", () =
   }
 
   it("asks Anthropic to drop thinking blocks whose prefix changed, as the own-key lane does, and keeps their signatures", async () => {
-    const requests: Array<{ model: string; headers: Record<string, string>; query: Record<string, any>; options: Record<string, any> }> = [];
-    const { provider, model } = gatewayDemoLane({ ...testEnv, AI: recordingGateway(requests) }, { u: "agent", d: "compaction.example" });
+    const requests: GatewayRequest[] = [];
+    const runs: RunCall[] = [];
+    const { provider, model } = gatewayDemoLane({ ...testEnv, AI: fakeGateway({ requests, runs }) }, { u: "agent", d: "compaction.example" });
     const message = await provider.streamSimple(model, compacted(model) as never, { reasoning: "medium" }).result();
-    expect(message.stopReason).toBe("stop");
-    const { model: asked, headers, query, options } = requests[0]!;
-    // The model as AI Gateway's catalog names it; the body is Anthropic's, through the gateway, tagged for the spend rules.
-    expect(asked).toBe("anthropic/claude-sonnet-5.5");
-    expect(options).toMatchObject({ gateway: { id: "demo", metadata: { u: "agent", d: "compaction.example" } }, openaiEndpoint: "/v1/messages" });
-    expect(query.thinking).toMatchObject({ type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } });
+    expect(message.stopReason, message.errorMessage ?? "").toBe("stop");
+    expect(runs).toEqual([]);
+    const { gateway, route, headers, body } = requests[0]!;
+    // Anthropic's own body, by pi-ai's Anthropic entry, through the gateway's passthrough, tagged for the spend rules.
+    expect({ gateway, route, model: body.model }).toEqual({ gateway: "demo", route: "anthropic/v1/messages", model: "claude-sonnet-5-5" });
+    expect(JSON.parse(headers["cf-aig-metadata"] ?? "{}")).toEqual({ u: "agent", d: "compaction.example" });
+    expect(body.thinking).toMatchObject({ type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } });
     expect(headers["anthropic-beta"]).toContain("thinking-binding-controls-2026-08-01");
-    const assistant = (query.messages as Array<{ role: string; content: unknown }>).find((item) => item.role === "assistant")!;
+    const assistant = (body.messages as Array<{ role: string; content: unknown }>).find((item) => item.role === "assistant")!;
     expect(assistant.content).toEqual(expect.arrayContaining([expect.objectContaining({ type: "thinking", signature: "sig-kept" })]));
+    // pi-ai's effort messages, which only the passthrough accepts.
+    expect(emptySystemMessage(body)).not.toBeNull();
+    expect(headers["anthropic-beta"]).toContain("mid-conversation-output-config-2026-07-01");
   });
 
-  it("would not, with pi-ai's gateway catalog entry as it is", async () => {
-    const requests: Array<{ model: string; headers: Record<string, string>; query: Record<string, any>; options: Record<string, any> }> = [];
-    const ai = createAI({ binding: recordingGateway(requests), id: testEnv.DEMO_GATEWAY_ID });
-    const model = ai(testEnv.DEMO_MODEL_ID) as Model<Api>;
-    await ai.provider.streamSimple(model, compacted(model) as never, { reasoning: "medium" }).result();
-    expect(requests[0]!.query.thinking).toEqual({ type: "adaptive", display: "summarized" });
-    expect(requests[0]!.headers["anthropic-beta"] ?? "").not.toContain("thinking-binding-controls");
+  it("would be refused on AI Gateway's catalog path, as production's demo lane was on 2026-11-30", async () => {
+    // agents 0.34.1 with the gateway catalog's name and Anthropic's compat flags: what 85a1d28 deployed.
+    const runs: RunCall[] = [];
+    const ai = createAI({ binding: fakeGateway({ runs }), id: testEnv.DEMO_GATEWAY_ID });
+    const gatewayModel = ai("anthropic/claude-sonnet-5.5") as Model<Api>;
+    const model = { ...gatewayModel, compat: { ...gatewayModel.compat, ...demoCatalogModel(testEnv).compat } } as Model<Api>;
+    const message = await ai.provider.streamSimple(model, compacted(model) as never, { reasoning: "medium" }).result();
+    expect(runs).toHaveLength(1);
+    expect(message.stopReason).toBe("error");
+    expect(message.errorMessage).toMatch(/system content must contain at least one block/);
   });
 });

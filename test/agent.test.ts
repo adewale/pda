@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { evictDurableObject } from "cloudflare:test";
-import { createAI } from "agents/models/pi-ai";
+import { demoCatalogModel } from "../src/model-catalog";
 import { describe, expect, it } from "vitest";
 import type { Provider } from "../src/config";
 import type { PiServerMessage } from "../src/protocol";
@@ -689,10 +689,8 @@ describe("configuration", () => {
     expect(await response.text()).toContain("SIGNIN_PROVIDERS");
   });
 
-  it("resolves the configured DEMO_MODEL_ID in the gateway catalog as Claude Sonnet 5.5", () => {
-    const ai = createAI({ binding: {} as Ai, id: env.DEMO_GATEWAY_ID });
-    const model = ai(env.DEMO_MODEL_ID) as { name?: string; id: string };
-    expect(model.name).toBe("Claude Sonnet 5.5");
+  it("resolves the configured DEMO_MODEL_ID in pi-ai's own catalog as Claude Sonnet 5.5", () => {
+    expect(demoCatalogModel(env).name).toBe("Claude Sonnet 5.5");
   });
 });
 
