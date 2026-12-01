@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "checked": "2026-12-01",
+  "scope": "External directory and release sources; counts describe observed files and package releases, not PDA authenticated interoperability.",
+  "sources": [
+    {
+      "name": "PAP Checker directory",
+      "url": "https://papchecker.com/sites",
+      "reported": {
+        "publishingSites": 16534,
+        "versions": {
+          "1.0": 8179,
+          "0.4": 8293,
+          "0.1–0.3": 62
+        },
+        "platforms": {
+          "Shopify": 8287,
+          "Wix": 7739,
+          "Salla": 394,
+          "Tiendanube": 20,
+          "unrecognizedTemplate": 14,
+          "Tilopay": 1,
+          "companyAuthoredSites": 79,
+          "companyAuthoredOrganizations": 74
+        }
+      },
+      "note": "Directory coverage can grow as the directory discovers sites. Platform files dominate; not a census, Session count or successful-transaction count."
+    },
+    {
+      "name": "Datalayer npm",
+      "url": "https://registry.npmjs.org/@datalayer/personal-agent-protocol",
+      "distTags": {
+        "latest": "1.0.4",
+        "alpha": "1.1.0-alpha.1"
+      },
+      "stablePublished": "2026-11-24T16:33:59.044Z"
+    },
+    {
+      "name": "Datalayer PyPI",
+      "url": "https://pypi.org/pypi/personal-agent-protocol/json",
+      "stable": "1.0.4",
+      "prerelease": "1.1.0a1"
+    },
+    {
+      "name": "Descope renamed SDK npm",
+      "url": "https://registry.npmjs.org/@descope/poppy-agent",
+      "status": 404
+    },
+    {
+      "name": "Scelto implementation report",
+      "url": "https://github.com/personal-agent-protocol/personal-agent-protocol/issues/117",
+      "reported": "2026-11-19",
+      "note": "Author-reported Muse journey: 1.0 core with Operations v2 compatibility; not independently reproduced."
+    },
+    {
+      "name": "Tallygator report",
+      "url": "https://github.com/personal-agent-protocol/personal-agent-protocol/issues/122",
+      "reported": "2026-11-22",
+      "note": "File-only scanner, no published validator source in report. Its sample totals are not combined with ours."
+    },
+    {
+      "name": "PoppyLab banking extension",
+      "url": "https://github.com/personal-agent-protocol/personal-agent-protocol/issues/125",
+      "reported": "2026-11-25",
+      "note": "FDX-shaped lab extension proposal, explicitly not FDX-certified or an adopted protocol standard."
+    },
+    {
+      "name": "Official upstream source comparison",
+      "url": "https://github.com/personal-agent-protocol/personal-agent-protocol/compare/589743afa56ee02bea71d1509c29b0b4ca5b3e50...d8e6ad0f06249cdbb8186a4d1cdd5bc989f7abd8",
+      "note": "One commit changes content/shared/videos.mdx only. Published 1.0 and Company kit unchanged; retained pins need no update."
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "observedAt": "2026-12-01T17:14:34.373066+00:00",
+  "source": "https://poppydemoagent.dev/api/build-info",
+  "method": "Public unauthenticated GET with identifying User-Agent; an initial Python urllib GET was refused with HTTP 403, so it established no build state. Subsequent curl requests returned this JSON with HTTP 200. No deployment or authenticated journey.",
+  "buildInfo": {
+    "commit": "d0a52cd",
+    "dirty": false,
+    "workerVersion": "919ed9f4-ab4d-4af7-81e6-c5d68bde9b3a",
+    "protocolVersions": [
+      "0.4",
+      "1.0"
+    ],
+    "protocolRevision": "2026-11-19",
+    "protocolRevisions": {
+      "0.4": "2026-11-11",
+      "1.0": "2026-11-19"
+    }
+  },
+  "interpretation": "Served build reports current base main d0a52cd and final 1.0 snapshot retrieved 19 November; replaces the 19 November live draft-build observation."
+}
