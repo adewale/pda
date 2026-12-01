@@ -1,0 +1,37 @@
+{
+  "checked": "2026-12-01",
+  "source": "d0a52cd plus this documentation refresh",
+  "method": "Production Vite client build served locally; real headless Chromium. Public page only, no Worker bindings, sign-in, model or Company calls. Not a deployed UI check.",
+  "checks": [
+    "Current date and 30-cell evidence visible",
+    "About-linked route and page title",
+    "Current and upstream navigation targets",
+    "No identity request or page errors",
+    "390px viewport has no page overflow; tables remain keyboard-focusable"
+  ],
+  "desktop": {
+    "width": 1440,
+    "height": 1100
+  },
+  "mobile": {
+    "viewport": 390,
+    "pageWidth": 380,
+    "tables": [
+      {
+        "tabIndex": 0,
+        "width": 330,
+        "scrollWidth": 768
+      },
+      {
+        "tabIndex": 0,
+        "width": 330,
+        "scrollWidth": 768
+      }
+    ]
+  },
+  "errors": [],
+  "screenshots": [
+    "page.png",
+    "implementations.png"
+  ]
+}
