@@ -20,7 +20,7 @@ Poppy **1.0 remains the published version**, frozen on 14 November ([final 1.0 p
 
 Unlike the homepage-only change reviewed in November, this revision changes the backend: agent guidance and the approval receipt recommend five small prints when the order has fewer, without adding prints automatically. The diff changes no authentication or protocol handler. **Current source passed all 30 isolated cases**: ten each with PDA, the lenient agent and the strict agent, with zero failures, warnings, unsupported cases or errors ([receipt](evidence/ecosystem-2026-12-01/interop.json)).
 
-The maintained grid peer remains pinned to tested `20a3d56`; the fresh source check uses a temporary override, recorded with its result. A pin change is a separate integration decision. [The interop report](interop-spec.md#print-with-poppy-at-20a3d56) preserves the dated runs. Payments, printing and email in those isolated runs are simulated. No live authenticated journey or real order was attempted for this survey.
+After the fresh run, the maintained grid peer advances from `20a3d56` to verified `bae3a30`, so CI exercises the current approval receipt. The registry and image default name the same revision; the run used a temporary override before this update. [The interop report](interop-spec.md#print-with-poppy-at-20a3d56) preserves the dated runs. Payments, printing and email in those isolated runs are simulated. No live authenticated journey or real order was attempted for this survey.
 
 ### Who implements Poppy — 1 December 2026
 

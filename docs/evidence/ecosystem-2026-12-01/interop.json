@@ -17,14 +17,15 @@
     "repository": "spenciefy/print-with-poppy",
     "commit": "bae3a30b8c2eac25d8b9079bf44fcd98b71f4c52",
     "protocolVersion": "0.4",
-    "maintainedPeerPin": "20a3d563faca4ffd480ec9677a6f4f4d22dd2d4e",
     "changedFilesSince19November": [
       "server/agent-guidance.ts",
       "server/receipt.ts",
       "tests/receipt.test.ts"
-    ]
+    ],
+    "maintainedPeerPinAtRun": "20a3d563faca4ffd480ec9677a6f4f4d22dd2d4e",
+    "maintainedPeerPinAfterVerification": "bae3a30b8c2eac25d8b9079bf44fcd98b71f4c52"
   },
-  "method": "Unpatched current Company source in APP_MODE=demo on internal Docker network; egress refusal verified. Payments, prints and email simulated. Detached temporary worktree changes only registry Company commit and COMMIT build argument, plus node_modules symlink to dependencies: hence agent metadata says d0a52cd-dirty; no agent code changed. No live authenticated journey. Maintained peer pin unchanged.",
+  "method": "Unpatched current Company source in APP_MODE=demo on internal Docker network; egress refusal verified. Payments, prints and email simulated. Detached temporary worktree changes only registry Company commit and COMMIT build argument, plus node_modules symlink to dependencies: hence agent metadata says d0a52cd-dirty; no agent code changed. No live authenticated journey. After this passing run, the maintained registry and image default were advanced from 20a3d56 to the tested bae3a30; this receipt preserves the run before that update.",
   "command": "npm run interop -- --image-tag ecosystem-2026-12-01 --agents pda,lenient-personal-agent,strict-personal-agent --companies print-with-poppy --require-supported --scenarios D,S0,OU,CM,SD,SX,SMC,SO,AO,AS",
   "implementations": [
     {

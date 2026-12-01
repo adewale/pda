@@ -37,7 +37,7 @@
         "server/receipt.ts",
         "tests/receipt.test.ts"
       ],
-      "notes": "Backend receipt and guidance changed since f4b839e; current bae3a30 passed 30/30 isolated demo cases, no warnings. Maintained pin stays 20a3d56."
+      "notes": "Backend receipt and guidance changed since f4b839e; current bae3a30 passed 30/30 isolated demo cases, no warnings. Maintained registry and image default advance to the tested bae3a30 after the run."
     },
     {
       "repository": "datalayer/personal-agent-protocol",

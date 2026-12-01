@@ -9,7 +9,7 @@
 FROM node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392 AS build
 
 ARG UPSTREAM=https://github.com/spenciefy/print-with-poppy.git
-ARG COMMIT=20a3d563faca4ffd480ec9677a6f4f4d22dd2d4e
+ARG COMMIT=bae3a30b8c2eac25d8b9079bf44fcd98b71f4c52
 WORKDIR /opt/pwp
 # Managed builds provide their combined system trust bundle as a secret. Ordinary builds
 # bootstrap verified HTTPS from the base's trust store, or Node's bundled public roots.
