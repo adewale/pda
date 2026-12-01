@@ -55,7 +55,7 @@ COPY --chmod=0644 adapter.mjs /interop-adapter/adapter.mjs
 # the run's CA through NODE_EXTRA_CA_CERTS, which the runner sets; the adapter passes it on.
 ENV PORT=8080 \
     ADAPTER_PORT=8081 \
-    INTEROP_COMMIT=20a3d563faca4ffd480ec9677a6f4f4d22dd2d4e
+    INTEROP_COMMIT=bae3a30b8c2eac25d8b9079bf44fcd98b71f4c52
 USER node
 EXPOSE 8080 8081
 CMD ["node", "/interop-adapter/adapter.mjs"]
