@@ -523,7 +523,7 @@ export const ROUTER_MODEL = { provider: "personal-agent", id: "model" } as const
  * or the lane model's own window when that is smaller (`compaction.ts`):
  * pi-durable reads it before every request to decide when to summarise.
  */
-export function routerProvider(access: ModelAccess, metadata: Model<Api>): Provider {
+export function routerProvider(access: ModelAccess, metadata: Model<Api>, deadlineMs: () => number = () => RESPONSE_DEADLINE_MS): Provider {
   const base: Model<Api> = {
     ...metadata,
     id: ROUTER_MODEL.id,
@@ -539,10 +539,84 @@ export function routerProvider(access: ModelAccess, metadata: Model<Api>): Provi
     auth: { apiKey: { name: "Personal agent (no key of its own)", resolve: async () => ({ auth: {} }) } },
     getModels: () => [model()],
     stream: (_model, context: TranscriptContext, options?: StreamOptions) =>
-      access.route(model(), (models, target) => models.stream(target, context, strip(options))),
+      access.route(model(), (models, target) =>
+        withResponseDeadline(target, options?.signal, deadlineMs(), (signal) => models.stream(target, context, { ...strip(options), signal }))
+      ),
     streamSimple: (_model, context: TranscriptContext, options?: SimpleStreamOptions) =>
-      access.route(model(), (models, target) => models.streamSimple(target, context, strip(options)))
+      access.route(model(), (models, target) =>
+        withResponseDeadline(target, options?.signal, deadlineMs(), (signal) => models.streamSimple(target, context, { ...strip(options), signal }))
+      )
   };
+}
+
+/**
+ * How long a model call waits for the vendor's response to begin. Every lane
+ * streams, so a vendor sends its response's headers, and pi-ai its `start`
+ * event, before the model has written anything, whatever the context's size
+ * or thinking. Without a deadline, a request that never gets a response holds
+ * its turn until the object restarts (adewale/pda#86): the vendors' SDKs wait
+ * ten minutes before the response, Google's SDK and the gateway lane for
+ * ever. After the response begins, a stalled stream is the lane's to bound.
+ */
+export const RESPONSE_DEADLINE_MS = 120_000;
+
+const NO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+
+/**
+ * `make`'s stream, ended as a failed attempt if no event arrives within
+ * `deadlineMs`: the request is aborted and the failure says it timed out,
+ * which pi retries after its backoff, as for a vendor's 503. The stream ends
+ * at the deadline even if the request ignores the abort. A stop pi asked for
+ * (`outer`) stays an abort.
+ */
+export function withResponseDeadline(
+  model: Model<Api>,
+  outer: AbortSignal | undefined,
+  deadlineMs: number,
+  make: (signal: AbortSignal) => AssistantMessageEventStream
+): AssistantMessageEventStream {
+  const deadline = new AbortController();
+  const signal = outer ? AbortSignal.any([outer, deadline.signal]) : deadline.signal;
+  const out = createAssistantMessageEventStream();
+  let expired = false;
+  const timer = setTimeout(() => {
+    if (outer?.aborted) return;
+    expired = true;
+    deadline.abort();
+    const seconds = Math.round(deadlineMs / 1000);
+    const failed: AssistantMessage = {
+      role: "assistant", content: [], api: model.api, provider: model.provider, model: model.id, usage: NO_USAGE,
+      stopReason: "error", errorMessage: `No answer began within ${seconds} second${seconds === 1 ? "" : "s"}, so the request timed out.`, timestamp: Date.now()
+    };
+    out.push({ type: "error", reason: "error", error: failed });
+    out.end(failed);
+  }, deadlineMs);
+  let inner: AssistantMessageEventStream;
+  try {
+    inner = make(signal);
+  } catch (error) {
+    clearTimeout(timer);
+    throw error;
+  }
+  void (async () => {
+    try {
+      for await (const event of inner) {
+        clearTimeout(timer);
+        if (!expired) out.push(event);
+      }
+      if (!expired) out.end(await inner.result());
+    } finally {
+      clearTimeout(timer);
+    }
+  })().catch((error: unknown) => {
+    // pi-ai's streams end with an event rather than throw; a stream that throws still ends this one.
+    if (expired) return;
+    out.end({
+      role: "assistant", content: [], api: model.api, provider: model.provider, model: model.id, usage: NO_USAGE,
+      stopReason: outer?.aborted ? "aborted" : "error", errorMessage: error instanceof Error ? error.message : String(error), timestamp: Date.now()
+    });
+  });
+  return out;
 }
 
 /** The router's own resolved auth is empty; the inner `Models` resolves the lane's. */

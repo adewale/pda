@@ -843,3 +843,20 @@ Speaking both versions was superseded by [decision 49](#49-03-dropped-the-agent-
   - Failed attempts stay in pi's transcript as pi records them; only the page folds them.
   - The pause before a per-minute retry is pi's backoff, not Google's hint: the attempts at 1, 3 and 7 seconds may meet the limit again before the one at 15 seconds clears it.
 - **When.** 30 November 2026, at the owner's request.
+
+## 61. A deadline for a model's response to begin
+
+- **Context.** [adewale/pda#86](https://github.com/adewale/pda/issues/86) reported that, with one message of about 148,000 characters in the conversation, a model retry after a backoff never reached the vendor: the page showed "Thinking" until the object restarted. The report came from a local harness, not committed, whose Node outbound wrapper answered `529` without reading the request body. That is the cause, and it is Miniflare's, not PDA's: when the Node side of Miniflare's outbound service answers without reading a large body, workerd's next request to it can stall without reaching it. A bare Worker shows the same with a 148,000-character body (the third of five requests hangs until aborted), and never with a 22,000-character body or a handler that reads the body. The Workers pool reproduced the report exactly, as two attempts and then nothing, and answered in 15 seconds with a handler that reads the body. What the report found in PDA is that nothing bounds a request that never gets a response. The Anthropic and OpenAI SDKs use pi's `timeoutMs`, ten minutes by default, until the response begins. Google's SDK and the gateway lane in `agents` have no deadline before it, only the gateway's 300 seconds of idleness after it. A request lost that way holds its turn, and pi's task stays `running`, until the object is evicted.
+- **Decision.**
+  - **The router gives every call 120 seconds for its response to begin** (`withResponseDeadline` and `RESPONSE_DEADLINE_MS` in `src/model-router.ts`). Every lane streams, so the vendor sends its headers, and pi-ai its first event, before the model writes anything, however large the context or long the thinking. With no event by the deadline, the router aborts the request and ends the call as failed: "No answer began within 120 seconds, so the request timed out." pi retries that as it retries a vendor's 503, after its backoff. The call ends at the deadline even if the request ignores the abort.
+  - **A stop pi asked for stays an abort**, and a response that has begun is never cut by the deadline.
+  - **The test agent can shorten it** (`setResponseDeadline`). The fake Anthropic's `[silent:<id>:<n>]` holds the first n requests carrying it for 3 seconds, past a 2-second deadline. Their abort doesn't reach Miniflare's Node side, and a longer hold would also delay the next request, which Miniflare may queue on the same connection.
+- **Alternatives.**
+  - *pi's `stream.timeoutMs` alone*: only the Anthropic and OpenAI SDKs read it, so Gemini and the demo lane would stay unbounded.
+  - *An idle deadline on every event*: a model that thinks without streaming its thinking can be quiet for minutes mid-answer, and the gateway lane already bounds idleness at 300 seconds.
+  - *A shorter deadline*: a vendor under load can take tens of seconds to accept a large request. 120 seconds is far past that, and far short of hanging.
+- **Consequences.**
+  - A request that never gets a response costs a turn 120 seconds and one failed attempt. It no longer costs the conversation until the next eviction.
+  - A vendor that takes longer than 120 seconds to begin a response never answers, after six attempts.
+  - The local harness's fault should read the request body before it answers, or it measures Miniflare instead of PDA.
+- **When.** 1 December 2026, at the owner's request.

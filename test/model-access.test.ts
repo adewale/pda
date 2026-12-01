@@ -7,8 +7,9 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { Entitlement } from "../src/model-router";
-import { demoCatalogModel, gatewayDemoLane, modelErrorCode, nativeProviders, refusalText } from "../src/model-router";
-import { calculateCost } from "@earendil-works/pi-ai";
+import { demoCatalogModel, gatewayDemoLane, modelErrorCode, nativeProviders, refusalText, withResponseDeadline } from "../src/model-router";
+import { isRetryableAssistantError } from "@earendil-works/pi-ai/utils/retry";
+import { calculateCost, createAssistantMessageEventStream, type Api, type AssistantMessage, type Model } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { message } from "../src/log";
 import { KEY_PROVIDERS, type KeyProvider } from "../src/config";
@@ -584,6 +585,83 @@ describe("a key the vendor stops accepting", () => {
     expect((await stub.lastAssistant()).error).toContain("Gemini refused your key.");
     expect(await entitlement(identity)).toMatchObject({ lane: "none", reason: "key_invalid", key: { provider: "google", status: "invalid" } });
     expect(await stub.demoCallCount()).toBe(0);
+    connection.socket.close();
+  });
+});
+
+describe("a vendor that never answers", () => {
+  const model = { api: "anthropic-messages", provider: "anthropic", id: "claude-sonnet-5-5" } as Model<Api>;
+  /** A stream that sends nothing until its request is aborted, as a request that never gets a response. */
+  function silent(record: { signal?: AbortSignal }) {
+    return (signal: AbortSignal) => {
+      record.signal = signal;
+      return createAssistantMessageEventStream();
+    };
+  }
+  const answer = (text: string): AssistantMessage => ({
+    role: "assistant", content: [{ type: "text", text }], api: model.api, provider: model.provider, model: model.id,
+    usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    stopReason: "stop", timestamp: Date.now()
+  });
+
+  it("ends a call with no response by its deadline as a timeout pi retries, aborting the request", async () => {
+    const record: { signal?: AbortSignal } = {};
+    const stream = withResponseDeadline(model, undefined, 30, silent(record));
+    const events: string[] = [];
+    for await (const event of stream) events.push(event.type);
+    const failed = await stream.result();
+    expect(events).toEqual(["error"]);
+    expect(failed).toMatchObject({ stopReason: "error", content: [] });
+    expect(failed.errorMessage).toMatch(/^No answer began within \d+ seconds?, so the request timed out\.$/);
+    expect(record.signal?.aborted, "the request is aborted").toBe(true);
+    expect(isRetryableAssistantError(failed), "pi retries it").toBe(true);
+    expect(modelErrorCode(failed)).toBe("timeout");
+  });
+
+  it("leaves a stop pi asked for as an abort, and a response that began before the deadline uncut", async () => {
+    const stop = new AbortController();
+    const record: { signal?: AbortSignal } = {};
+    const stopped = withResponseDeadline(model, stop.signal, 30, (signal) => {
+      record.signal = signal;
+      const inner = createAssistantMessageEventStream();
+      signal.addEventListener("abort", () => {
+        const aborted = { ...answer(""), content: [], stopReason: "aborted" as const, errorMessage: "Request was aborted" };
+        inner.push({ type: "error", reason: "aborted", error: aborted });
+        inner.end(aborted);
+      });
+      return inner;
+    });
+    stop.abort();
+    expect(record.signal?.aborted).toBe(true);
+    expect(await stopped.result()).toMatchObject({ stopReason: "aborted", errorMessage: "Request was aborted" });
+
+    const slow = withResponseDeadline(model, undefined, 30, () => {
+      const inner = createAssistantMessageEventStream();
+      const partial = answer("");
+      inner.push({ type: "start", partial });
+      setTimeout(() => {
+        inner.push({ type: "done", reason: "stop", message: answer("late but whole") });
+        inner.end(answer("late but whole"));
+      }, 90);
+      return inner;
+    });
+    expect(await slow.result()).toMatchObject({ stopReason: "stop", content: [{ type: "text", text: "late but whole" }] });
+  });
+
+  it("answers after a request that got no response, on the retry (adewale/pda#86)", async () => {
+    const identity = someone("workspace.example");
+    const stub = await stubFor(identity);
+    // The fake holds the silenced request for 3 seconds; the retry follows at 3 (2, then pi's 1-second backoff).
+    await stub.setResponseDeadline(2_000);
+    expect((await saveKey(identity, "anthropic", ANTHROPIC_KEY())).status).toBe(200);
+    const connection = await connect(identity);
+    const text = `Hello [silent:${crypto.randomUUID()}:1]`;
+    await send(connection, text);
+    const { client } = connection;
+    expect(client.texts()).toContain(`assistant: fake Anthropic (claude-sonnet-5-5) answers: ${text}`);
+    const errors = client.view().messages.flatMap((m) => (m.role === "assistant" && "error" in m && m.error ? [m.error] : []));
+    expect(errors).toEqual(["No answer began within 2 seconds, so the request timed out."]);
+    expect(await stub.ownKeyRequests()).toHaveLength(2);
     connection.socket.close();
   });
 });

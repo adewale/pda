@@ -30,6 +30,7 @@ import {
   ModelAccess,
   nativeProviders,
   refusalText,
+  RESPONSE_DEADLINE_MS,
   ROUTER_MODEL,
   routerProvider,
   demoCatalogModel,
@@ -214,7 +215,7 @@ export class PersonalAgent extends DurableObject<Env> {
       onCall: (call) => this.log.modelCall(call),
       onSettlementPending: () => this.#armAccounting()
     });
-    const router = routerProvider(this.access, demoCatalogModel(env));
+    const router = routerProvider(this.access, demoCatalogModel(env), () => this.responseDeadlineMs());
     let browser: PoppyBrowser | undefined;
     let handover: HandoverLauncher | null | undefined;
     this.poppy = new PoppyCapability({
@@ -406,6 +407,11 @@ export class PersonalAgent extends DurableObject<Env> {
   /** Now, for the demo lane's daily caps. Tests run it on a fixed day, so no test straddles midnight. */
   protected modelNow(): number {
     return Date.now();
+  }
+
+  /** How long a model call waits for its response to begin (`RESPONSE_DEADLINE_MS`). Tests shorten it. */
+  protected responseDeadlineMs(): number {
+    return RESPONSE_DEADLINE_MS;
   }
 
   /** The demo lane: AI Gateway on the AI binding. Tests override this with pi-ai's faux provider. */

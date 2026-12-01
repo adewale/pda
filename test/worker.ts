@@ -1186,6 +1186,17 @@ export class PersonalAgent extends ProductionAgent {
     }));
   }
 
+  #responseDeadlineMs: number | undefined;
+
+  /** Shorten how long this agent's model calls wait for a response to begin. */
+  async setResponseDeadline(ms: number): Promise<void> {
+    this.#responseDeadlineMs = ms;
+  }
+
+  protected override responseDeadlineMs(): number {
+    return this.#responseDeadlineMs ?? super.responseDeadlineMs();
+  }
+
   /** Every request this agent made with the person's own key, oldest first. */
   async ownKeyRequests(): Promise<DemoRequest[]> {
     return ownKeyRequests.get(this.ctx.id.toString()) ?? [];

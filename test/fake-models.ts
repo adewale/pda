@@ -89,10 +89,27 @@ function anthropicStream(model: string, text: string): Response {
   ]);
 }
 
+/** Requests each `[silent:<id>:<n>]` marker has left unanswered so far, keyed by a test's own id. */
+const silenced = new Map<string, number>();
+/** How long a silenced request is held: longer than the deadline the tests give the agent. */
+const SILENT_HOLD_MS = 3_000;
+
 async function anthropic(request: Request): Promise<Response> {
   if (missingWorkspace(request)) return NO_WORKSPACE();
   if (keyState(request.headers.get("x-api-key"), "sk-ant-test-") !== "ok") return UNAUTHORIZED_ANTHROPIC();
   const body = (await request.json().catch(() => ({}))) as { model?: string; messages?: unknown };
+  // `[silent:<id>:<n>]`: the first n requests carrying it get no response, as from a vendor that never answers.
+  const silent = /\[silent:([\w-]+):(\d+)\]/.exec(lastUserText(body.messages));
+  if (silent) {
+    const seen = silenced.get(silent[1]!) ?? 0;
+    if (seen < Number(silent[2])) {
+      silenced.set(silent[1]!, seen + 1);
+      // A few seconds, not for ever: the agent's abort doesn't reach this side of Miniflare, which may queue the
+      // agent's next request on this connection, and a longer hold would leave that one unanswered too.
+      await new Promise((resolve) => setTimeout(resolve, SILENT_HOLD_MS));
+      return Response.json({ type: "error", error: { type: "api_error", message: "Too late" } }, { status: 504 });
+    }
+  }
   return anthropicStream(body.model ?? "?", `fake Anthropic (${body.model}) answers: ${lastUserText(body.messages)}`);
 }
 

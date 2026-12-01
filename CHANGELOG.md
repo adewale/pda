@@ -10,6 +10,7 @@ Release notes and upgrade instructions for PDA. Entries are newest first, inspir
 
 **Fixed:**
 - Gemini's per-minute limits (HTTP 429 for a quota that resets each minute) are retried; pi read Google's wording, which speaks of quota and billing, as a lasting limit and ended the turn.
+- A model call whose response hasn't begun after 120 seconds is aborted and retried, instead of holding its turn on "Thinking" until the agent restarts ([decision 61](docs/decisions.md#61-a-deadline-for-a-models-response-to-begin), [adewale/pda#86](https://github.com/adewale/pda/issues/86)).
 
 ## Released 30 November 2026, third deployment (`24f3562`) — Gemini auth keys
 
