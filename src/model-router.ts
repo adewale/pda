@@ -523,7 +523,7 @@ export const ROUTER_MODEL = { provider: "personal-agent", id: "model" } as const
  * or the lane model's own window when that is smaller (`compaction.ts`):
  * pi-durable reads it before every request to decide when to summarise.
  */
-export function routerProvider(access: ModelAccess, metadata: Model<Api>, deadlineMs: () => number = () => RESPONSE_DEADLINE_MS): Provider {
+export function routerProvider(access: ModelAccess, metadata: Model<Api>, deadline: () => Deadline = () => RESPONSE_DEADLINE): Provider {
   const base: Model<Api> = {
     ...metadata,
     id: ROUTER_MODEL.id,
@@ -540,13 +540,23 @@ export function routerProvider(access: ModelAccess, metadata: Model<Api>, deadli
     getModels: () => [model()],
     stream: (_model, context: TranscriptContext, options?: StreamOptions) =>
       access.route(model(), (models, target) =>
-        withResponseDeadline(target, options?.signal, deadlineMs(), (signal) => models.stream(target, context, { ...strip(options), signal }))
+        withResponseDeadline(target, options?.signal, deadline(), (signal) => models.stream(target, context, { ...strip(options), signal }))
       ),
     streamSimple: (_model, context: TranscriptContext, options?: SimpleStreamOptions) =>
       access.route(model(), (models, target) =>
-        withResponseDeadline(target, options?.signal, deadlineMs(), (signal) => models.streamSimple(target, context, { ...strip(options), signal }))
+        withResponseDeadline(target, options?.signal, deadline(), (signal) => models.streamSimple(target, context, { ...strip(options), signal }))
       )
   };
+}
+
+/** A whole, positive number of milliseconds: what a timer can wait. `NaN` or 0 would time out every call at once. */
+declare const DEADLINE: unique symbol;
+export type Deadline = number & { readonly [DEADLINE]: true };
+
+/** The only way to make a `Deadline`. */
+export function responseDeadline(ms: number): Deadline {
+  if (!Number.isSafeInteger(ms) || ms < 1) throw new Error(`A response deadline is a whole, positive number of milliseconds, not ${ms}`);
+  return ms as Deadline;
 }
 
 /**
@@ -558,63 +568,80 @@ export function routerProvider(access: ModelAccess, metadata: Model<Api>, deadli
  * ten minutes before the response, Google's SDK and the gateway lane for
  * ever. After the response begins, a stalled stream is the lane's to bound.
  */
-export const RESPONSE_DEADLINE_MS = 120_000;
+export const RESPONSE_DEADLINE = responseDeadline(120_000);
 
 const NO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 
 /**
+ * Where a call is: `waiting` for its response, with the deadline's timer
+ * armed; `streaming` once the first event arrived, with no timer; `settled`
+ * once the stream has ended. Each moves only forward, and only `settle` ends
+ * the stream, so it ends once, and the timer can't outlive the wait.
+ */
+type Phase = { readonly kind: "waiting"; readonly timer: ReturnType<typeof setTimeout> } | { readonly kind: "streaming" } | { readonly kind: "settled" };
+
+/**
  * `make`'s stream, ended as a failed attempt if no event arrives within
- * `deadlineMs`: the request is aborted and the failure says it timed out,
+ * `deadline`: the request is aborted and the failure says it timed out,
  * which pi retries after its backoff, as for a vendor's 503. The stream ends
  * at the deadline even if the request ignores the abort. A stop pi asked for
- * (`outer`) stays an abort.
+ * (`outer`) stays an abort, and a response that has begun is never cut.
  */
 export function withResponseDeadline(
   model: Model<Api>,
   outer: AbortSignal | undefined,
-  deadlineMs: number,
+  deadline: Deadline,
   make: (signal: AbortSignal) => AssistantMessageEventStream
 ): AssistantMessageEventStream {
-  const deadline = new AbortController();
-  const signal = outer ? AbortSignal.any([outer, deadline.signal]) : deadline.signal;
+  const expiry = new AbortController();
+  const signal = outer ? AbortSignal.any([outer, expiry.signal]) : expiry.signal;
   const out = createAssistantMessageEventStream();
-  let expired = false;
-  const timer = setTimeout(() => {
-    if (outer?.aborted) return;
-    expired = true;
-    deadline.abort();
-    const seconds = Math.round(deadlineMs / 1000);
-    const failed: AssistantMessage = {
-      role: "assistant", content: [], api: model.api, provider: model.provider, model: model.id, usage: NO_USAGE,
-      stopReason: "error", errorMessage: `No answer began within ${seconds} second${seconds === 1 ? "" : "s"}, so the request timed out.`, timestamp: Date.now()
-    };
-    out.push({ type: "error", reason: "error", error: failed });
-    out.end(failed);
-  }, deadlineMs);
+  const failure = (stopReason: "error" | "aborted", errorMessage: string): AssistantMessage => ({
+    role: "assistant", content: [], api: model.api, provider: model.provider, model: model.id, usage: NO_USAGE, stopReason, errorMessage, timestamp: Date.now()
+  });
+  const leave = () => { if (phase.kind === "waiting") clearTimeout(phase.timer); };
+  /** End the stream, once: with `terminal` first when there is one. */
+  const settle = (message: AssistantMessage, terminal?: AssistantMessageEvent) => {
+    if (phase.kind === "settled") return;
+    leave();
+    phase = { kind: "settled" };
+    if (terminal) out.push(terminal);
+    out.end(message);
+  };
+  let phase: Phase = {
+    kind: "waiting",
+    timer: setTimeout(() => {
+      if (phase.kind !== "waiting" || outer?.aborted) return;
+      expiry.abort();
+      const seconds = Math.round(deadline / 1000);
+      const failed = failure("error", `No answer began within ${seconds} second${seconds === 1 ? "" : "s"}, so the request timed out.`);
+      settle(failed, { type: "error", reason: "error", error: failed });
+    }, deadline)
+  };
   let inner: AssistantMessageEventStream;
   try {
     inner = make(signal);
   } catch (error) {
-    clearTimeout(timer);
+    leave();
     throw error;
   }
   void (async () => {
-    try {
-      for await (const event of inner) {
-        clearTimeout(timer);
-        if (!expired) out.push(event);
+    // Read through `now()`: the deadline's timer may settle the stream between events.
+    const now = (): Phase => phase;
+    for await (const event of inner) {
+      if (now().kind === "settled") continue;
+      if (now().kind === "waiting") {
+        leave();
+        phase = { kind: "streaming" };
       }
-      if (!expired) out.end(await inner.result());
-    } finally {
-      clearTimeout(timer);
+      if (event.type === "done") settle(event.message, event);
+      else if (event.type === "error") settle(event.error, event);
+      else out.push(event);
     }
+    settle(await inner.result());
   })().catch((error: unknown) => {
     // pi-ai's streams end with an event rather than throw; a stream that throws still ends this one.
-    if (expired) return;
-    out.end({
-      role: "assistant", content: [], api: model.api, provider: model.provider, model: model.id, usage: NO_USAGE,
-      stopReason: outer?.aborted ? "aborted" : "error", errorMessage: error instanceof Error ? error.message : String(error), timestamp: Date.now()
-    });
+    settle(failure(outer?.aborted ? "aborted" : "error", error instanceof Error ? error.message : String(error)));
   });
   return out;
 }

@@ -7,6 +7,7 @@ Release notes and upgrade instructions for PDA. Entries are newest first, inspir
 **Changed:**
 - A model's error reads in words: who answered, the HTTP status, the vendor's code and its own words, and how long it asked to wait ([decision 60](docs/decisions.md#60-model-errors-in-words-one-card-per-failed-answer-and-googles-per-minute-limits-retried)). It was each SDK's JSON, Google's nested inside another JSON object. Errors recorded before read the same way on the page.
 - A failed answer shows one card, however many times pi tried, with one **Send again**. The card says whether every attempt met the same error and opens to each one. A retry that answered, or one still to come, shows a quiet line instead.
+- Retries of a failed model call are jittered per agent: each agent doubles from its own base between 1 and 1.5 seconds, so agents that meet the same failure, as on the demo lane, no longer retry in step ([decision 62](docs/decisions.md#62-retry-backoff-jittered-per-agent)).
 
 **Fixed:**
 - Gemini's per-minute limits (HTTP 429 for a quota that resets each minute) are retried; pi read Google's wording, which speaks of quota and billing, as a lasting limit and ended the turn.

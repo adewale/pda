@@ -22,6 +22,7 @@ import { AuthError, type BrowserIdentity } from "./session";
 import { ours, sentence } from "./diagnostic";
 import { TurnAuthority } from "./tools/turn-authority";
 import { COMPACTION_POLICY, compactionExtension } from "./compaction";
+import { retryPolicy } from "./retry-policy";
 import { agentId as pseudonym, code, configureLog, currentEvent, id, literal, type Safe } from "./log";
 import { isKeyProvider, readModelConfig, type KeyProvider } from "./config";
 import { checkKey, keyFormatProblem, ModelKeys, NO_AMBIENT_AUTH, PROVIDER_LABEL, workspaceProblem } from "./model-keys";
@@ -30,7 +31,8 @@ import {
   ModelAccess,
   nativeProviders,
   refusalText,
-  RESPONSE_DEADLINE_MS,
+  RESPONSE_DEADLINE,
+  type Deadline,
   ROUTER_MODEL,
   routerProvider,
   demoCatalogModel,
@@ -215,7 +217,7 @@ export class PersonalAgent extends DurableObject<Env> {
       onCall: (call) => this.log.modelCall(call),
       onSettlementPending: () => this.#armAccounting()
     });
-    const router = routerProvider(this.access, demoCatalogModel(env), () => this.responseDeadlineMs());
+    const router = routerProvider(this.access, demoCatalogModel(env), () => this.responseDeadline());
     let browser: PoppyBrowser | undefined;
     let handover: HandoverLauncher | null | undefined;
     this.poppy = new PoppyCapability({
@@ -264,6 +266,7 @@ export class PersonalAgent extends DurableObject<Env> {
       timeExtension({ userTimeZone: () => this.poppy.timeZone, now: () => this.clockNow() }),
       scheduleExtension({ scheduler: () => this.schedules, userTimeZone: () => this.poppy.timeZone, fromUser: this.turnAuthority.isUser, userTask: this.turnAuthority.userTask })
     ];
+    const retry = retryPolicy(ctx.id.toString());
     this.harness = new PiHarness({
       harness: async ({ storage, context, onWake }) => {
         // The factory runs again whenever the harness reopens pi (after a
@@ -278,9 +281,9 @@ export class PersonalAgent extends DurableObject<Env> {
             models,
             registry: this.registry,
             settings: {
-              // pi doubles the delay before each retry: 1, 2, 4, 8 and 16
-              // seconds, so a rate-limited model gets about 30 seconds.
-              retry: { enabled: true, maxRetries: 5, baseDelayMs: 1000 },
+              // pi doubles the delay before each of five retries, from a base
+              // fixed for this agent between 1 and 1.5 seconds (retry-policy.ts).
+              retry,
               // A context budget: summarise from about 150k tokens, not near the model's 1M window.
               compaction: COMPACTION_POLICY,
               // No caches kept on a timer. pi keeps one only where a timer can be
@@ -409,9 +412,9 @@ export class PersonalAgent extends DurableObject<Env> {
     return Date.now();
   }
 
-  /** How long a model call waits for its response to begin (`RESPONSE_DEADLINE_MS`). Tests shorten it. */
-  protected responseDeadlineMs(): number {
-    return RESPONSE_DEADLINE_MS;
+  /** How long a model call waits for its response to begin (`RESPONSE_DEADLINE`). Tests shorten it. */
+  protected responseDeadline(): Deadline {
+    return RESPONSE_DEADLINE;
   }
 
   /** The demo lane: AI Gateway on the AI binding. Tests override this with pi-ai's faux provider. */

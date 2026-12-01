@@ -7,7 +7,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { Entitlement } from "../src/model-router";
-import { demoCatalogModel, gatewayDemoLane, modelErrorCode, nativeProviders, refusalText, withResponseDeadline } from "../src/model-router";
+import { demoCatalogModel, gatewayDemoLane, modelErrorCode, nativeProviders, refusalText, responseDeadline, withResponseDeadline } from "../src/model-router";
+import { BASE_DELAY_MS } from "../src/retry-policy";
 import { isRetryableAssistantError } from "@earendil-works/pi-ai/utils/retry";
 import { calculateCost, createAssistantMessageEventStream, type Api, type AssistantMessage, type Model } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
@@ -16,7 +17,7 @@ import { KEY_PROVIDERS, type KeyProvider } from "../src/config";
 import { isKeyRefused, keyContext, keyFormatProblem, NO_AMBIENT_AUTH, redactKeys, workspaceProblem } from "../src/model-keys";
 import { Sealer } from "../src/poppy/store";
 import { agentNameFor, type Identity } from "../src/session";
-import { keyState } from "./fake-models";
+import { keyState, SILENT_HOLD_MS } from "./fake-models";
 import { anthropicStream, fakeGateway, type GatewayRequest, type RunCall } from "./fake-gateway";
 import { chat, connect, fetchWorker, ORIGIN, sessionCookie, until } from "./agent-helpers";
 import type { PersonalAgent } from "./worker";
@@ -606,7 +607,7 @@ describe("a vendor that never answers", () => {
 
   it("ends a call with no response by its deadline as a timeout pi retries, aborting the request", async () => {
     const record: { signal?: AbortSignal } = {};
-    const stream = withResponseDeadline(model, undefined, 30, silent(record));
+    const stream = withResponseDeadline(model, undefined, responseDeadline(30), silent(record));
     const events: string[] = [];
     for await (const event of stream) events.push(event.type);
     const failed = await stream.result();
@@ -618,10 +619,33 @@ describe("a vendor that never answers", () => {
     expect(modelErrorCode(failed)).toBe("timeout");
   });
 
+  it("ends once, as timed out, when the aborted request reports its own failure after the deadline", async () => {
+    const stream = withResponseDeadline(model, undefined, responseDeadline(30), (signal) => {
+      const inner = createAssistantMessageEventStream();
+      // As pi-ai's providers do: an aborted request ends its stream with an abort of its own.
+      signal.addEventListener("abort", () => {
+        const aborted = { ...answer(""), content: [], stopReason: "aborted" as const, errorMessage: "Request was aborted" };
+        inner.push({ type: "error", reason: "aborted", error: aborted });
+        inner.end(aborted);
+      });
+      return inner;
+    });
+    const events: string[] = [];
+    for await (const event of stream) events.push(event.type === "error" ? `${event.type}: ${event.error.errorMessage}` : event.type);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatch(/^error: No answer began within .*timed out\.$/);
+    expect((await stream.result()).stopReason).toBe("error");
+  });
+
+  it("takes only a whole, positive number of milliseconds as a deadline", () => {
+    for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) expect(() => responseDeadline(bad)).toThrow(/whole, positive number of milliseconds/);
+    expect(responseDeadline(1)).toBe(1);
+  });
+
   it("leaves a stop pi asked for as an abort, and a response that began before the deadline uncut", async () => {
     const stop = new AbortController();
     const record: { signal?: AbortSignal } = {};
-    const stopped = withResponseDeadline(model, stop.signal, 30, (signal) => {
+    const stopped = withResponseDeadline(model, stop.signal, responseDeadline(30), (signal) => {
       record.signal = signal;
       const inner = createAssistantMessageEventStream();
       signal.addEventListener("abort", () => {
@@ -635,7 +659,7 @@ describe("a vendor that never answers", () => {
     expect(record.signal?.aborted).toBe(true);
     expect(await stopped.result()).toMatchObject({ stopReason: "aborted", errorMessage: "Request was aborted" });
 
-    const slow = withResponseDeadline(model, undefined, 30, () => {
+    const slow = withResponseDeadline(model, undefined, responseDeadline(30), () => {
       const inner = createAssistantMessageEventStream();
       const partial = answer("");
       inner.push({ type: "start", partial });
@@ -651,8 +675,10 @@ describe("a vendor that never answers", () => {
   it("answers after a request that got no response, on the retry (adewale/pda#86)", async () => {
     const identity = someone("workspace.example");
     const stub = await stubFor(identity);
-    // The fake holds the silenced request for 3 seconds; the retry follows at 3 (2, then pi's 1-second backoff).
-    await stub.setResponseDeadline(2_000);
+    // The deadline ends before the fake's hold; the retry follows it by at least the smallest base delay, so never
+    // before the hold ends, as Miniflare may queue the retry behind the held request.
+    const deadline = SILENT_HOLD_MS - BASE_DELAY_MS.min;
+    await stub.setResponseDeadline(deadline);
     expect((await saveKey(identity, "anthropic", ANTHROPIC_KEY())).status).toBe(200);
     const connection = await connect(identity);
     const text = `Hello [silent:${crypto.randomUUID()}:1]`;
@@ -660,7 +686,7 @@ describe("a vendor that never answers", () => {
     const { client } = connection;
     expect(client.texts()).toContain(`assistant: fake Anthropic (claude-sonnet-5-5) answers: ${text}`);
     const errors = client.view().messages.flatMap((m) => (m.role === "assistant" && "error" in m && m.error ? [m.error] : []));
-    expect(errors).toEqual(["No answer began within 2 seconds, so the request timed out."]);
+    expect(errors).toEqual([`No answer began within ${Math.round(deadline / 1000)} seconds, so the request timed out.`]);
     expect(await stub.ownKeyRequests()).toHaveLength(2);
     connection.socket.close();
   });

@@ -850,7 +850,8 @@ Speaking both versions was superseded by [decision 49](#49-03-dropped-the-agent-
 - **Decision.**
   - **The router gives every call 120 seconds for its response to begin** (`withResponseDeadline` and `RESPONSE_DEADLINE_MS` in `src/model-router.ts`). Every lane streams, so the vendor sends its headers, and pi-ai its first event, before the model writes anything, however large the context or long the thinking. With no event by the deadline, the router aborts the request and ends the call as failed: "No answer began within 120 seconds, so the request timed out." pi retries that as it retries a vendor's 503, after its backoff. The call ends at the deadline even if the request ignores the abort.
   - **A stop pi asked for stays an abort**, and a response that has begun is never cut by the deadline.
-  - **The test agent can shorten it** (`setResponseDeadline`). The fake Anthropic's `[silent:<id>:<n>]` holds the first n requests carrying it for 3 seconds, past a 2-second deadline. Their abort doesn't reach Miniflare's Node side, and a longer hold would also delay the next request, which Miniflare may queue on the same connection.
+  - **Correct by construction where the types allow.** A `Deadline` is made only by `responseDeadline`, which takes a whole, positive number of milliseconds: `NaN` or 0 would make the timer fire at once and time out every call. The call moves through three phases, `waiting` (the timer armed), `streaming` and `settled`, only forward. One function, `settle`, ends the stream, so it ends once, however the deadline, the request's own abort and its last event interleave, and leaving `waiting` always clears the timer. The words must still match pi's retry list, which reads text: a test holds them to `isRetryableAssistantError`, as decision 60's corpus does for vendors' words.
+  - **The test agent can shorten it** (`setResponseDeadline`). The fake Anthropic's `[silent:<id>:<n>]` holds the first n requests carrying it for `SILENT_HOLD_MS`. Their abort doesn't reach Miniflare's Node side, which may queue the next request on the same connection, so the test derives its deadline from the hold and the smallest base delay (decision 62): the deadline ends before the hold, and the retry starts no earlier than the hold's end.
 - **Alternatives.**
   - *pi's `stream.timeoutMs` alone*: only the Anthropic and OpenAI SDKs read it, so Gemini and the demo lane would stay unbounded.
   - *An idle deadline on every event*: a model that thinks without streaming its thinking can be quiet for minutes mid-answer, and the gateway lane already bounds idleness at 300 seconds.
@@ -859,4 +860,20 @@ Speaking both versions was superseded by [decision 49](#49-03-dropped-the-agent-
   - A request that never gets a response costs a turn 120 seconds and one failed attempt. It no longer costs the conversation until the next eviction.
   - A vendor that takes longer than 120 seconds to begin a response never answers, after six attempts.
   - The local harness's fault should read the request body before it answers, or it measures Miniflare instead of PDA.
+- **When.** 1 December 2026, at the owner's request.
+
+## 62. Retry backoff jittered per agent
+
+- **Context.** pi retries a failed model call five times, after `baseDelayMs × 2^(n−1)`: 1, 2, 4, 8 and 16 seconds from our base of 1 second (decision 60). The waits have no jitter, although pi-ai's `RetryPolicy` documents its delay as "before jitter". Agents that meet the same failure at the same moment retry together, at every step. On the demo lane they share one account, so an overload or rate limit there meets every agent mid-answer at once, and their retries arrive in waves at the moments that are most likely to fail again. pi computes each retry's time (`until`) when the attempt fails, stores it, and shows it: the page counts down to it ("Trying again in 4s"), and `agents` wakes the object from pi's own `wake().at`. pi copies the policy once, when it opens.
+- **Decision.**
+  - **The jitter is in the base, fixed per agent** (`retryPolicy` in `src/retry-policy.ts`). Each agent's base is `1000 + FNV-1a(its Durable Object id) mod 500` milliseconds. Agents spread across 1 to 1.5 seconds, so a shared failure's retries no longer arrive together, and they don't fall back into step at later attempts. One agent's waits stay pi's own doubling.
+  - **Correct by construction.** pi stores the time, the page counts down to it, the alarm wakes at it, and the retry runs at it, because the jitter is in the policy pi computes the time from. The arithmetic keeps the base in its range for any id, a whole number and never below 1 second, so five retries wait at least 31 seconds, decision 60's floor, and less than 46.5. The same id gives the same policy, after a restart or a reopen, with no randomness to replay. A property test holds the policy, for any id, to its range and to pi's own `retryDelayMs`.
+- **Alternatives.**
+  - *A random wait for each attempt* (full jitter): pi doesn't offer it, and copies the policy once, so it can't come from our side.
+  - *Jitter on the alarm* (`onWake`): `agents` re-reads `pi.wake().at` when it reschedules and while a run is active, so the jitter would apply on some paths and not others, and the page's countdown would end before the retry.
+  - *Patch pi*: a local patch to a pinned dependency. Per-attempt jitter belongs upstream; a request would go to pi only with the owner's approval.
+- **Consequences.**
+  - A retry waits up to half again as long as before: the last wait is 16 to 24 seconds.
+  - Agents whose bases are close still retry close together. The spread is across agents, not across one agent's attempts.
+  - Tests that time retries allow for the range: the deadline test derives its timing from `BASE_DELAY_MS.min`.
 - **When.** 1 December 2026, at the owner's request.

@@ -92,7 +92,7 @@ function anthropicStream(model: string, text: string): Response {
 /** Requests each `[silent:<id>:<n>]` marker has left unanswered so far, keyed by a test's own id. */
 const silenced = new Map<string, number>();
 /** How long a silenced request is held: longer than the deadline the tests give the agent. */
-const SILENT_HOLD_MS = 3_000;
+export const SILENT_HOLD_MS = 3_000;
 
 async function anthropic(request: Request): Promise<Response> {
   if (missingWorkspace(request)) return NO_WORKSPACE();

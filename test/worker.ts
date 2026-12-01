@@ -19,7 +19,7 @@ import { SUMMARY_MESSAGE_PREFIX, SUMMARY_SYSTEM_PROMPT } from "../src/compaction
 import { pageRead, READER_PROMPT } from "../src/tools/extensions";
 import worker from "../src/index";
 import { toolName } from "../src/log";
-import { demoCatalogModel, gatewayDemoLane, routerProvider, type DemoRoute, type LaneModel } from "../src/model-router";
+import { demoCatalogModel, gatewayDemoLane, responseDeadline, routerProvider, type Deadline, type DemoRoute, type LaneModel } from "../src/model-router";
 import { POPPY_TIMEOUTS, type Fetcher, type PoppyTimeouts } from "../src/poppy/fetch";
 import { buildActivity } from "../src/poppy/activity";
 import { readConversation } from "../src/poppy/conversations";
@@ -1186,15 +1186,15 @@ export class PersonalAgent extends ProductionAgent {
     }));
   }
 
-  #responseDeadlineMs: number | undefined;
+  #responseDeadline: Deadline | undefined;
 
   /** Shorten how long this agent's model calls wait for a response to begin. */
   async setResponseDeadline(ms: number): Promise<void> {
-    this.#responseDeadlineMs = ms;
+    this.#responseDeadline = responseDeadline(ms);
   }
 
-  protected override responseDeadlineMs(): number {
-    return this.#responseDeadlineMs ?? super.responseDeadlineMs();
+  protected override responseDeadline(): Deadline {
+    return this.#responseDeadline ?? super.responseDeadline();
   }
 
   /** Every request this agent made with the person's own key, oldest first. */
